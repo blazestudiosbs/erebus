@@ -3,8 +3,9 @@
 Leaked keys in front-end JavaScript or API responses are common, easy-to-confirm,
 high-severity bug-bounty findings. This flags them and records a finding per secret —
 with the value **redacted** (kind + masked snippet), so the op report never itself leaks
-what it found. Feed it a browser HAR (scans every response body, tagging each hit to the
-host it came from) or a saved .js/text file, or point URL at a live JS bundle.
+what it found. Feed it a browser HAR (scans every response body **and every WebSocket frame** —
+the real API traffic on a WS-heavy app — tagging each hit to the host it came from)
+or a saved .js/text file, or point URL at a live JS bundle.
 
 Scope-aware: a HAR is full of third-party responses, so a secret on an out-of-scope host
 is flagged and **not** recorded as your finding. Offline unless URL is set. No key needed.
@@ -21,6 +22,7 @@ from erebus.connectors.base import USER_AGENT, urllib_transport
 from erebus.core import events as ev
 from erebus.core.module_base import Auxiliary, Rank
 from erebus.core.options import OptionSpec
+from erebus.lib import harws
 from erebus.lib.secretscan import SecretHit, scan_text
 
 _MAX_BYTES = 16 * 1024 * 1024    # don't slurp an unbounded file into memory
@@ -86,14 +88,23 @@ class SecretsScan(Auxiliary):
                     body = base64.b64decode(body).decode("utf-8", "replace")
                 except (ValueError, UnicodeDecodeError):
                     body = ""
-            if not host or not body:
-                continue
-            hits = scan_text(body)
-            if not hits:
-                continue
-            got = self._record(host, hits, "HAR response")
-            recorded += got
-            skipped += 0 if got else 1
+            if host and body:
+                hits = scan_text(body)
+                if hits:
+                    got = self._record(host, hits, "HAR response")
+                    recorded += got
+                    skipped += 0 if got else 1
+            # WebSocket frames: the real API traffic on a WS-heavy app (and any token
+            # riding in it) lives here, not in response.content.
+            if host:
+                for frame in harws.ws_frames(e):
+                    text = frame.get("text") or ""
+                    hits = scan_text(text) if text else []
+                    if not hits:
+                        continue
+                    got = self._record(host, hits, f"HAR WS {frame['direction']}")
+                    recorded += got
+                    skipped += 0 if got else 1
             self.emit(ev.MODULE_PROGRESS, done=i, total=len(entries))
         return recorded, skipped
 
