@@ -5,6 +5,16 @@ this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 ### Added
+- **Secret scanner (`gather/secrets_scan`)**: find leaked credentials in front-end JS, HAR
+  response bodies, or saved files — AWS/GCP keys, Stripe/Slack/GitHub/SendGrid/Twilio tokens,
+  JWTs, private-key blocks and hardcoded `secret = "…"` assignments. Leaked keys are common,
+  easy-to-confirm, high-severity bounty findings. Every match is **redacted** (kind + masked
+  value + a masked context snippet) so the op report never itself leaks the secret, and it's
+  **scope-aware** — a HAR is full of third-party responses, so a secret on an out-of-scope
+  host is flagged and not recorded as yours (with no engagement configured it records
+  everything, for ad-hoc scanning). Feed it a HAR (scans each response body, tagging hits to
+  the host that served them), a `.js`/text file, or a live JS `URL`. Offline unless `URL` is
+  set; pure-function pattern library with placeholder filtering to cut false positives.
 - **Unattended recon pipeline (`autorecon`)**: start it before work, come home to a mapped
   target with notes and findings. It runs the whole chain over **every in-scope host** in a
   background thread — subdomain enum on each in-scope apex → a throttled fingerprint of each
