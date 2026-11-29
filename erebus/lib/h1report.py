@@ -81,7 +81,7 @@ def _norm_sev(finding: dict[str, Any]) -> str:
     recorded (it's the harder signal), else the stored severity label."""
     cvss = finding.get("cvss")
     try:
-        score = float(cvss) if cvss not in (None, "") else None
+        score = float(str(cvss)) if cvss not in (None, "") else None
     except (TypeError, ValueError):
         score = None
     if score is not None:
@@ -112,7 +112,7 @@ def _cvss_line(finding: dict[str, Any], severity: str) -> str:
     band, vector = SEVERITY_CVSS[severity]
     cvss = finding.get("cvss")
     try:
-        score = float(cvss) if cvss not in (None, "") else None
+        score = float(str(cvss)) if cvss not in (None, "") else None
     except (TypeError, ValueError):
         score = None
     if score is not None:
