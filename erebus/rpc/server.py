@@ -50,6 +50,7 @@ from .events import EventBridge
 from .graph import build_graph
 
 _DASHBOARD = Path(__file__).with_name("dashboard.html")
+_STREAM_PING_SECONDS = 25.0   # keepalive cadence for the WS/SSE event streams
 _RPC_HINT = 'The RPC server needs FastAPI + uvicorn. Install with: pip install -e ".[rpc]"'
 _LIVE_HINT = "the live (amnesic) edition does not serve the dashboard"
 
@@ -897,7 +898,13 @@ def create_app(framework: Any, token: str | None = None,
             await ws.send_text(json.dumps(_ev))
         try:
             while True:
-                await ws.send_text(json.dumps(await q.get()))
+                # Send a keepalive ping on idle so proxies don't cull the socket and the
+                # client's watchdog can tell a live-but-quiet feed from a dead one.
+                try:
+                    msg = await asyncio.wait_for(q.get(), timeout=_STREAM_PING_SECONDS)
+                except asyncio.TimeoutError:
+                    msg = {"type": "ping"}
+                await ws.send_text(json.dumps(msg))
         except WebSocketDisconnect:
             pass
         finally:
@@ -916,7 +923,11 @@ def create_app(framework: Any, token: str | None = None,
                 for _ev in _recent_events():
                     yield f"data: {json.dumps(_ev)}\n\n"
                 while True:
-                    yield f"data: {json.dumps(await q.get())}\n\n"
+                    try:
+                        msg = await asyncio.wait_for(q.get(), timeout=_STREAM_PING_SECONDS)
+                    except asyncio.TimeoutError:
+                        msg = {"type": "ping"}      # keepalive (delivered, so the client
+                    yield f"data: {json.dumps(msg)}\n\n"   # watchdog sees it too)
             finally:
                 bridge.remove_client(q)
 

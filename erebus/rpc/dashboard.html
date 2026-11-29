@@ -2113,25 +2113,41 @@
     streamPush(ev);
   }
 
-  var ws=null, es=null, refetchTimer=null, reconnTimer=null, wsFails=0, closing=false;
+  var ws=null, es=null, refetchTimer=null, reconnTimer=null, hbTimer=null, wsFails=0, closing=false, lastMsg=0;
   function setConn(live){ var d=document.getElementById('rpcdot'), l=document.getElementById('rpclbl');
     d.className='dot '+(live?'live':'off'); l.textContent=live?'live · connected':'offline · sample data'; }
+
+  // Detach a socket's handlers BEFORE closing it, so its async onclose/onerror can't fire
+  // later and stomp the state of a fresh connection (the reconnect-button race).
+  function detach(s){ if(s){ s.onopen=s.onmessage=s.onerror=s.onclose=null; } }
+  function killStreams(){ detach(ws); if(ws){ try{ws.close();}catch(_){} } ws=null;
+    detach(es); if(es){ try{es.close();}catch(_){} } es=null; }
 
   function refetchGraph(){ clearTimeout(refetchTimer); refetchTimer=setTimeout(function(){
     fetch('graph',{cache:'no-store'}).then(function(r){return r.json();}).then(applyLive).catch(function(){}); }, 250); }
 
-  function onStreamMsg(m){ if(m.type==='graph.snapshot'){ applyLive(m.data); } else { pushActivity(m); refetchGraph(); if(window.__ev){ try{ window.__ev(m); }catch(_){} } } }
+  function onStreamMsg(m){ lastMsg=Date.now();
+    if(m.type==='ping'){ return; }                              // keepalive — no activity row
+    if(m.type==='graph.snapshot'){ applyLive(m.data); }
+    else { pushActivity(m); refetchGraph(); if(window.__ev){ try{ window.__ev(m); }catch(_){} } } }
   function tokq(){ return window.EREBUS_TOKEN?('?token='+encodeURIComponent(window.EREBUS_TOKEN)):''; }
 
   function scheduleReconnect(){ if(closing) return; clearTimeout(reconnTimer);
     var wait=Math.min(8000, 1000*Math.pow(2, Math.min(wsFails,3)));
     reconnTimer=setTimeout(function(){ if(!closing) tryLive(); }, wait); }
 
+  // A half-open socket (onopen fired, then silently stalled behind a proxy) never gets an
+  // onclose. The server pings every ~25s, so >50s of total silence means it's dead — drop
+  // it and reconnect instead of showing a stuck "live" dot.
+  function startHeartbeat(){ clearInterval(hbTimer); lastMsg=Date.now();
+    hbTimer=setInterval(function(){ if(closing||(!ws&&!es)) return;
+      if(Date.now()-lastMsg>50000){ setConn(false); wsFails++; killStreams(); scheduleReconnect(); } }, 15000); }
+
   function openWS(){
     try{
       var proto=(location.protocol==='https:')?'wss':'ws';
       ws=new WebSocket(proto+'//'+location.host+'/ws/events'+tokq());
-      ws.onopen=function(){ setConn(true); wsFails=0; };
+      ws.onopen=function(){ setConn(true); wsFails=0; lastMsg=Date.now(); };
       ws.onmessage=function(e){ try{ onStreamMsg(JSON.parse(e.data)); }catch(_){} };
       ws.onerror=function(){ try{ws.close();}catch(_){} };
       ws.onclose=function(){ ws=null; if(closing) return; setConn(false); wsFails++;
@@ -2140,21 +2156,24 @@
   }
 
   function openSSE(){  // fallback where the WebSocket won't hold open
-    try{ if(es){ try{es.close();}catch(_){} }
+    try{ detach(es); if(es){ try{es.close();}catch(_){} }
       es=new EventSource('events'+tokq());
-      es.onopen=function(){ setConn(true); };
+      es.onopen=function(){ setConn(true); lastMsg=Date.now(); };
       es.onmessage=function(e){ try{ onStreamMsg(JSON.parse(e.data)); }catch(_){} };
       es.onerror=function(){ setConn(false); };  // EventSource retries on its own
     }catch(_){}
   }
 
-  function tryLive(){ closing=false;
+  function tryLive(){ closing=false; killStreams();
     fetch('graph',{cache:'no-store'}).then(function(r){ if(!r.ok) throw 0; return r.json(); })
-      .then(function(doc){ setConn(true); applyLive(doc); openWS(); })
+      .then(function(doc){ setConn(true); applyLive(doc); openWS(); startHeartbeat(); })
       .catch(function(){ setConn(false); scheduleReconnect(); });
   }
-  document.getElementById('rpcbtn').onclick=function(){ closing=true; clearTimeout(reconnTimer); wsFails=0;
-    if(ws){try{ws.close();}catch(_){}} if(es){try{es.close();}catch(_){} es=null;} tryLive(); };
+  document.getElementById('rpcbtn').onclick=function(){ closing=true; clearTimeout(reconnTimer); wsFails=0; killStreams(); tryLive(); };
+  // Reconnect promptly when the tab is refocused or the network returns, instead of waiting
+  // out the backoff — but only when we aren't already connected.
+  document.addEventListener('visibilitychange',function(){ if(!document.hidden && !ws && !es && !closing){ wsFails=0; tryLive(); } });
+  window.addEventListener('online',function(){ if(!closing){ wsFails=0; clearTimeout(reconnTimer); tryLive(); } });
   tryLive();
 
   // ---- interaction -----------------------------------------------------

@@ -4,6 +4,18 @@ All notable changes to Erebus. Format based on [Keep a Changelog](https://keepac
 this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
+### Fixed
+- **Dashboard live-feed resilience**: the graph/activity feed now recovers cleanly instead
+  of getting stuck on "offline". Root cause of the broken reconnect button: clicking it
+  closed the WebSocket, whose `onclose` then fired *asynchronously* after a fresh connection
+  had already started, flipping the dot back to offline and spawning a duplicate reconnect
+  loop that fought the new socket. Fixed by detaching a socket's handlers before closing it
+  (a new `killStreams()`), so a stale close can't stomp live state. Also added: a server
+  keepalive **ping** every ~25s on both the WS and SSE streams (so proxies don't cull an idle
+  feed), a client **heartbeat watchdog** that drops and reconnects a half-open socket after
+  >50s of silence (catching the "shows live but dead" case), and prompt reconnection on tab
+  refocus / network-restored instead of waiting out the backoff.
+
 ### Added
 - **CDN/WAF origin intel (`scanner/origin_intel`)**: find the origin behind a CDN/WAF and
   flag when it's exposed. For each in-scope host it fingerprints the fronting CDN/WAF from
