@@ -722,6 +722,71 @@ class EreConsole(cmd.Cmd):
         for r in self.fw.store.findings():
             print(f"  {r['host']:18} {r['severity']:8} {r['title']}")
 
+    def _scope_asset_for(self, host: str) -> str:
+        """The in-scope rule that covers ``host`` (so an H1 report names the listed
+        asset, not just the sub-host); falls back to the host itself."""
+        host = (host or "").strip().lower()
+        if not host:
+            return host
+        best = ""
+        for rule in self.fw.scope.show():
+            if rule.startswith("!"):
+                continue
+            r = rule.lower()
+            apex = r[2:] if r.startswith("*.") else r
+            if host == apex or host.endswith("." + apex):
+                if len(rule) > len(best):     # prefer the most specific covering rule
+                    best = rule
+        return best or host
+
+    def do_submission(self, arg: str) -> None:
+        """submission | submission <n> [out.md]
+        Draft a HackerOne report from a finding. No arg lists findings numbered
+        worst-first; `submission <n>` prints the draft; add a path to write it."""
+        from .lib import h1report
+
+        findings = h1report.sort_findings([dict(r) for r in self.fw.store.findings()])
+        if not findings:
+            print(col("  no findings recorded yet", "dim"))
+            return
+
+        parts = shlex.split(arg)
+        if not parts:
+            print(col("  pick a finding, then: submission <n> [out.md]", "dim"))
+            for i, f in enumerate(findings, 1):
+                print(f"  {i:>3}  {str(f.get('severity') or 'info'):8} "
+                      f"{str(f.get('host') or ''):18} {f.get('title') or ''}")
+            return
+
+        try:
+            n = int(parts[0])
+        except ValueError:
+            print(col("  usage: submission <n> [out.md]", "error"))
+            return
+        if not 1 <= n <= len(findings):
+            print(col(f"  no finding {n} (have 1..{len(findings)})", "error"))
+            return
+
+        finding = findings[n - 1]
+        op = self.fw.current_op()
+        program = str(op["name"]) if op is not None else ""
+        asset = self._scope_asset_for(str(finding.get("host") or ""))
+        sub = h1report.render_submission(finding, program=program, asset=asset)
+
+        if len(parts) >= 2:
+            from .reporting import report as rpt
+            try:
+                path = rpt.write_report(parts[1], sub.markdown, overwrite=True)
+            except OSError as exc:
+                print(col(f"  write failed: {exc}", "error"))
+                return
+            print(col(f"[+] wrote HackerOne draft → {path}", "good"))
+            print(col(f"    {sub.severity} · {sub.weakness_id} {sub.weakness_name} · "
+                      f"asset {sub.asset}", "dim"))
+            return
+
+        print(sub.markdown)
+
     def do_sessions(self, arg: str) -> None:
         """sessions | sessions -i <id> | sessions -k <id>
         List live sessions, interact with one, or kill one."""
