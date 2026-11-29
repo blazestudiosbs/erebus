@@ -5,6 +5,17 @@ this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 ### Added
+- **WebSocket HAR support** (`lib/harws.py`, wired into `gather/secrets_scan` and
+  `import/har`): read the channel a plain HAR reader misses. Chrome DevTools records
+  WebSocket traffic under a non-standard `_webSocketMessages` array, which standard HAR
+  tooling ignores — so on a WS-heavy app (trading, chat, live quotes) the real API
+  traffic and any token riding in it were invisible. Now the **secrets scanner** scans
+  every WS frame (tagging each hit to the serving host, scope-filtered and redacted like
+  everything else, labelled `HAR WS send`/`HAR WS receive`), and the **HAR importer**
+  records each WebSocket exchange as a `WS` endpoint with its frame counts (↑sent
+  ↓received) and the structural message-key surface (the app's method names, e.g.
+  `authorize`/`balance`/`proposal`) — names only, never frame payloads, keeping the
+  importer secret-free. Pure, stdlib-only, offline.
 - **Recon diffing & continuous monitoring (`monitor` console command)**: surface the
   *new* attack surface — a freshly-exposed subdomain, a new service, a redeployed
   version — which is where under-tested bugs live. A snapshot freezes the in-scope recon
