@@ -5,6 +5,18 @@ this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 ### Added
+- **Recon diffing & continuous monitoring (`monitor` console command)**: surface the
+  *new* attack surface — a freshly-exposed subdomain, a new service, a redeployed
+  version — which is where under-tested bugs live. A snapshot freezes the in-scope recon
+  state (hosts + service fingerprints); diffing two snapshots reports new/gone hosts, new/
+  gone services, and changed fingerprints. `monitor snapshot [label]` freezes now;
+  `monitor diff [<id> <id>]` compares two (default: the last two); `monitor start [domains…]
+  [probe] [every <sec>]` runs it continuously in the background — re-enumerate (and
+  optionally probe) on an interval, snapshot, diff against the previous, and write the delta
+  to the engagement notes on every change. Scope-bounded (the gate is checked before any host
+  is touched), throttled (min 60s interval), stoppable (`monitor stop`), and the history
+  survives a restart (snapshots persist to a new `recon_snapshots` table, scoped to the op).
+  Pure `lib/recondiff.py` + background `lib/reconmonitor.py`; no new dependencies.
 - **HackerOne submission template (`submission` console command)**: turn a confirmed finding
   into a ready-to-paste HackerOne report instead of starting from a blank page. `submission`
   lists findings worst-first and numbered; `submission <n>` prints the draft; `submission <n>
