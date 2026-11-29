@@ -5,6 +5,18 @@ this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 ### Added
+- **HackerOne submission template (`submission` console command)**: turn a confirmed finding
+  into a ready-to-paste HackerOne report instead of starting from a blank page. `submission`
+  lists findings worst-first and numbered; `submission <n>` prints the draft; `submission <n>
+  out.md` writes it (0600). The draft carries the form fields H1 asks for — program, title,
+  affected **in-scope asset** (the finding's host mapped up to the scope rule that covers it),
+  a best-guess **CWE weakness** inferred from the title, and a **severity** (driven by a
+  recorded CVSS score when present, else the label) with a starting CVSS v3.1 vector to adjust
+  — plus a Markdown body scaffold (Summary / Steps to Reproduce / PoC / Impact / Remediation /
+  References with CWE, CVE and ATT&CK auto-linked). Redaction holds: evidence is passed through
+  already-masked, so a leaked secret stays masked in the report. It drafts, it never decides —
+  the researcher confirms severity, weakness and impact against the program policy and completes
+  the PoC before submitting. Pure `lib/h1report.py`; no new dependencies.
 - **Secret scanner (`gather/secrets_scan`)**: find leaked credentials in front-end JS, HAR
   response bodies, or saved files — AWS/GCP keys, Stripe/Slack/GitHub/SendGrid/Twilio tokens,
   JWTs, private-key blocks and hardcoded `secret = "…"` assignments. Leaked keys are common,
