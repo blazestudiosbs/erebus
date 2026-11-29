@@ -52,6 +52,8 @@ CREATE TABLE IF NOT EXISTS settings(
 CREATE TABLE IF NOT EXISTS op_artifacts(
   id INTEGER PRIMARY KEY, op_id INTEGER, kind TEXT, descr TEXT,
   revert_hint TEXT, reverted INTEGER, ts REAL);
+CREATE TABLE IF NOT EXISTS recon_snapshots(
+  id INTEGER PRIMARY KEY, op_id INTEGER, label TEXT, ts REAL, data TEXT);
 """
 
 # Records tagged with the engagement (operation) that produced them. Nullable:
@@ -116,6 +118,32 @@ class Store:
                 (host, port, proto, name, product, version, banner),
             )
             self.db.commit()
+
+    # -- recon snapshots (surface diffing / continuous monitoring) -----------
+    def add_snapshot(self, label: str, data: str) -> int:
+        """Store a recon snapshot (JSON ``data``), tagged to the current op. Returns its id."""
+        with self._lock:
+            cur = self.db.execute(
+                "INSERT INTO recon_snapshots(op_id,label,ts,data) VALUES(?,?,?,?)",
+                (self.current_op_id, label, time.time(), data),
+            )
+            self.db.commit()
+            return int(cur.lastrowid or 0)
+
+    def snapshots(self) -> list[sqlite3.Row]:
+        """Snapshot metadata (no data blob), newest first, for the current op."""
+        return self._all(
+            "SELECT id,op_id,label,ts FROM recon_snapshots "
+            "WHERE op_id IS ? ORDER BY id DESC", (self.current_op_id,))
+
+    def get_snapshot(self, snap_id: int) -> sqlite3.Row | None:
+        return self._one("SELECT * FROM recon_snapshots WHERE id=?", (snap_id,))
+
+    def latest_snapshot(self) -> sqlite3.Row | None:
+        """The most recent snapshot for the current op, with its data."""
+        return self._one(
+            "SELECT * FROM recon_snapshots WHERE op_id IS ? ORDER BY id DESC LIMIT 1",
+            (self.current_op_id,))
 
     def add_finding(
         self, host: str, module: str, title: str, severity: str = "info",

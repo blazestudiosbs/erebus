@@ -5,6 +5,7 @@ import argparse
 import cmd
 import os
 import shlex
+import time
 
 from .core import events as ev
 from .core.framework import Framework
@@ -367,6 +368,103 @@ class EreConsole(cmd.Cmd):
         print(col(f"[+] autorecon started: {', '.join(domains)}"
                   + (" (deep/nuclei)" if deep else "")
                   + " — background; 'autorecon status' / 'autorecon stop'", "good"))
+
+    def do_monitor(self, arg: str) -> None:
+        """monitor | monitor status | monitor stop
+           monitor start [<domains…>] [probe] [every <sec>]
+           monitor snapshot [label]   — freeze the current recon surface now
+           monitor diff [<id> <id>]   — what changed between two snapshots (default: last two)
+        Continuous recon: re-run enum (+optional probe) on an interval and alert on new
+        surface (new hosts/services, changed fingerprints). Background, scope-bounded."""
+        from erebus.lib import recondiff
+        from erebus.lib.reconmonitor import ReconMonitor
+
+        parts = shlex.split(arg)
+        head = parts[0].lower() if parts else "status"
+        mon = getattr(self, "_monitor", None)
+
+        if head in ("status", ""):
+            if not mon:
+                print("monitor: idle (not started)")
+                return
+            s = mon.status()
+            print(col(f"[mon] {s['state']} · {', '.join(s['domains']) or '—'} · "
+                      f"every {int(s['interval'])}s · {s['cycles']} cycle(s), "
+                      f"{s['changes']} with changes · last: {s['last_summary'] or '—'}"
+                      + (" · probe" if s['probe'] else ""), "info"))
+            return
+        if head == "stop":
+            if mon and mon.status()["state"] == "running":
+                mon.stop()
+                print(col("[*] monitor: stopping after the current step…", "warn"))
+            else:
+                print("no monitor is running")
+            return
+        if head == "snapshot":
+            label = parts[1] if len(parts) > 1 else "manual"
+            snap = recondiff.capture(self.fw.store, in_scope=self._recon_in_scope,
+                                     label=label, ts=time.time())
+            sid = self.fw.store.add_snapshot(label, recondiff.to_json(snap))
+            print(col(f"[+] snapshot #{sid} '{label}': {len(snap.hosts)} host(s), "
+                      f"{len(snap.services)} service(s)", "good"))
+            return
+        if head == "diff":
+            self._monitor_diff(parts[1:])
+            return
+        if head == "start":
+            if mon and mon.status()["state"] == "running":
+                print(col("monitor already running (monitor status | monitor stop)", "warn"))
+                return
+            tokens = parts[1:]
+            interval = 3600.0
+            if "every" in [t.lower() for t in tokens]:
+                i = [t.lower() for t in tokens].index("every")
+                try:
+                    interval = float(tokens[i + 1])
+                except (IndexError, ValueError):
+                    print(col("  'every' needs a number of seconds", "error"))
+                    return
+                tokens = tokens[:i] + tokens[i + 2:]
+            probe = any(t.lower() == "probe" for t in tokens)
+            domains = [t for t in tokens if t.lower() != "probe"] or self._scope_apex_domains()
+            if not domains:
+                print(col("no domains — pass them (monitor start example.com) or set up an "
+                          "engagement first", "error"))
+                return
+            mon = ReconMonitor(self.fw, domains, interval=interval, probe=probe,
+                               on_log=lambda m: print(col(m, "dim")))
+            self._monitor = mon
+            mon.start()
+            print(col(f"[+] monitor started: {', '.join(domains)} every {int(mon.interval)}s"
+                      + (" (with probe)" if probe else "")
+                      + " — background; 'monitor status' / 'monitor stop'", "good"))
+            return
+        print("usage: monitor [status|start|stop|snapshot|diff]")
+
+    def _monitor_diff(self, args: list[str]) -> None:
+        from erebus.lib import recondiff
+        store = self.fw.store
+        if len(args) >= 2:
+            try:
+                a, b = int(args[0]), int(args[1])
+            except ValueError:
+                print(col("  usage: monitor diff <old-id> <new-id>", "error"))
+                return
+            ra, rb = store.get_snapshot(a), store.get_snapshot(b)
+        else:
+            snaps = store.snapshots()
+            if len(snaps) < 2:
+                print(col("  need at least two snapshots (monitor snapshot) to diff", "dim"))
+                return
+            rb = store.get_snapshot(int(snaps[0]["id"]))     # newest
+            ra = store.get_snapshot(int(snaps[1]["id"]))     # previous
+        if ra is None or rb is None:
+            print(col("  no such snapshot id", "error"))
+            return
+        old = recondiff.from_json(str(ra["data"]))
+        new = recondiff.from_json(str(rb["data"]))
+        delta = recondiff.diff(old, new)
+        print(recondiff.render(delta, old.label or f"#{ra['id']}", new.label or f"#{rb['id']}"))
 
     def _notes_text(self) -> str:
         """The engagement notes file's content, if any (same path the RPC uses)."""
