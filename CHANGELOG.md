@@ -5,6 +5,17 @@ this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 ### Added
+- **CDN/WAF origin intel (`scanner/origin_intel`)**: find the origin behind a CDN/WAF and
+  flag when it's exposed. For each in-scope host it fingerprints the fronting CDN/WAF from
+  response headers (Cloudflare, CloudFront, Fastly, Akamai, Imperva, Azure Front Door,
+  Edgecast, Sucuri…), resolves the host's IPs, and probes each IP *directly* — connecting to
+  the IP but presenting the real hostname via SNI + Host. If a direct IP serves the app
+  without the CDN's markers, the origin is reachable past the WAF (its rate limits and edge
+  rules too) — a high-signal, easy-to-confirm finding (you already hit one: `ct.deriv.com`
+  answering straight from nginx). Active but light (one request to the host + one per IP,
+  throttled), scope-gated (the gate checks the target before anything connects), and
+  report-only — it flags the exposed origin, never touches it. Pure decision logic in
+  `lib/originintel.py`; stdlib only.
 - **WebSocket HAR support** (`lib/harws.py`, wired into `gather/secrets_scan` and
   `import/har`): read the channel a plain HAR reader misses. Chrome DevTools records
   WebSocket traffic under a non-standard `_webSocketMessages` array, which standard HAR
