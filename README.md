@@ -63,6 +63,11 @@ erebus console --serve            # console + live 3D dashboard at 127.0.0.1:877
 **On Windows?** Erebus runs natively on Python 3.9+ — see [WINDOWS.md](WINDOWS.md)
 for the PowerShell setup.
 
+**Run it segregated?** [deploy/](deploy/) has a Docker + compose bundle with a
+two-network split — a token-gated API your command-center/CLI drives over an
+internal control plane, and a separate egress network for scan traffic. See
+[deploy/DEPLOY.md](deploy/DEPLOY.md).
+
 ### Full install in a VM
 
 To set up a VM with every runtime dependency **and** the external tools the
