@@ -60,6 +60,9 @@ ereconsole                        # interactive console
 erebus console --serve            # console + live 3D dashboard at 127.0.0.1:8777
 ```
 
+**On Windows?** Erebus runs natively on Python 3.9+ — see [WINDOWS.md](WINDOWS.md)
+for the PowerShell setup.
+
 ### Full install in a VM
 
 To set up a VM with every runtime dependency **and** the external tools the
