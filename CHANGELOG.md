@@ -4,6 +4,19 @@ All notable changes to Erebus. Format based on [Keep a Changelog](https://keepac
 this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
+### Added
+- **Segregated Docker deployment (`deploy/`)**: run Erebus as its own container with a
+  **two-network split** — a single pane of glass with real isolation. The token-gated REST+WS
+  API (what command-center / a CLI drives) sits on an **internal** control-plane network with
+  no route to the internet; scan traffic goes out a **separate** egress network. Targets can't
+  reach the control plane and the control plane can't be used as a scan path; the bearer token
+  is still enforced on top (defense in depth). Ships a `Dockerfile` (non-root, no bundled
+  external scanners, `/health` check), a `docker-compose.yml` (internal `ctrl` + `egress`
+  networks, persisted `erebus_data` volume, `no-new-privileges`, all caps dropped, API not
+  published to the host), `.env.example`, and `DEPLOY.md` (command-center attach, one-container-
+  per-engagement, egress/attribution, the `NET_RAW`-for-nmap note). Pure-Python image; no new
+  runtime deps.
+
 ### Fixed
 - **Dashboard live-feed resilience**: the graph/activity feed now recovers cleanly instead
   of getting stuck on "offline". Root cause of the broken reconnect button: clicking it

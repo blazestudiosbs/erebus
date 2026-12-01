@@ -1,0 +1,86 @@
+# Erebus — segregated engagement node with a two-network split.
+#
+#   control plane (ctrl):  command-center / your CLI  <-->  erebus API   (NO internet)
+#   data plane   (egress): erebus  -->  targets / internet
+#
+# The API channel your single pane of glass uses lives on an INTERNAL network with
+# no route to the internet; the scan egress lives on a separate network. Target
+# traffic can never reach the control plane, and the control plane can't be used
+# as a scan path. The bearer token is still required on every API call, on top of
+# the network isolation (defense in depth).
+#
+#   cd deploy
+#   cp .env.example .env         # then set EREBUS_RPC_TOKEN to a long random value
+#   docker compose up -d --build
+#
+# Your command-center attaches to the `erebus_ctrl` network (see the external note
+# at the bottom) and reaches the API at  http://erebus:8777  with the token.
+
+services:
+  erebus:
+    build:
+      context: ..                      # repo root — the package lives there
+      dockerfile: deploy/Dockerfile
+    image: erebus:latest
+    container_name: erebus
+    restart: unless-stopped
+    environment:
+      EREBUS_HOME: /data
+      # Fixed token so command-center can authenticate predictably. Required.
+      EREBUS_TOKEN: ${EREBUS_RPC_TOKEN:?set EREBUS_RPC_TOKEN in deploy/.env}
+    command:
+      - erebus
+      - rpc
+      - --host=0.0.0.0
+      - --port=8777
+      - --token=${EREBUS_RPC_TOKEN:?set EREBUS_RPC_TOKEN in deploy/.env}
+      - --edition=workstation
+      # Pin the engagement scope at boot so the gate is on before anything runs.
+      # Drop a scope file at deploy/scope.txt and uncomment:
+      # - --scope=/data/scope.txt
+    volumes:
+      - erebus_data:/data              # datastore, scope, notes, snapshots persist
+      # - ./scope.txt:/data/scope.txt:ro
+    networks:
+      - ctrl                           # control plane: reachable by command-center
+      - egress                         # data plane: reaches targets / internet
+    # No `ports:` on purpose — the API is NOT published to the host, only to the
+    # ctrl network. For local dashboard/testing, bind it to loopback ONLY:
+    # ports:
+    #   - "127.0.0.1:8777:8777"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    # The connect()-based scanners need no extra capabilities. ONLY if you run the
+    # optional nmap module (SYN scans need raw sockets) add it for that engagement:
+    # cap_add:
+    #   - NET_RAW
+
+networks:
+  # Control plane. internal: true => no route to the internet. command-center and
+  # erebus talk over this; it is the ONLY way in to the API.
+  ctrl:
+    name: erebus_ctrl
+    driver: bridge
+    internal: true
+  # Data plane. The only network with egress to targets / the internet.
+  egress:
+    name: erebus_egress
+    driver: bridge
+
+volumes:
+  erebus_data:
+    name: erebus_data
+
+# --- Attaching command-center -------------------------------------------------
+# If command-center runs in its own compose project, make `erebus_ctrl` external
+# there so both join the same control-plane network (and keep it off the internet):
+#
+#   networks:
+#     erebus_ctrl:
+#       external: true
+#
+# Then command-center reaches Erebus at  http://erebus:8777  with the bearer token.
+# If command-center runs on a DIFFERENT host, don't publish 8777 to the world —
+# front it with your own mTLS/VPN/reverse-proxy and keep the token.
