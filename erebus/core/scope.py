@@ -9,6 +9,7 @@ in-scope ``*.`` wildcard) is actually blocked, not merely allowed-through.
 """
 from __future__ import annotations
 
+import fnmatch
 import ipaddress
 from pathlib import Path
 
@@ -23,9 +24,11 @@ class Scope:
         self._nets: list[ipaddress._BaseNetwork] = []
         self._hosts: set[str] = set()
         self._wild: set[str] = set()        # base domains from "*.example.com" entries
+        self._globs: set[str] = set()       # other glob patterns, e.g. "*test*.acme.com"
         self._deny_nets: list[ipaddress._BaseNetwork] = []
         self._deny_hosts: set[str] = set()
         self._deny_wild: set[str] = set()
+        self._deny_globs: set[str] = set()
         self.enabled = enabled
         for a in allow or []:
             self.allow(a)
@@ -34,12 +37,15 @@ class Scope:
 
     @staticmethod
     def _add(target: str, nets: list[ipaddress._BaseNetwork],
-             hosts: set[str], wild: set[str]) -> None:
+             hosts: set[str], wild: set[str], globs: set[str]) -> None:
         low = target.lower()
-        if low.startswith("*."):            # wildcard: base domain + any subdomain
+        if low.startswith("*.") and "*" not in low[2:]:   # plain "*.base" subdomain wildcard
             base = low[2:].lstrip(".")
             if base:
                 wild.add(base)
+            return
+        if "*" in low or "?" in low:        # any other glob: *test*.acme.com, *.acme.*, …
+            globs.add(low)
             return
         try:
             nets.append(ipaddress.ip_network(target, strict=False))
@@ -53,19 +59,20 @@ class Scope:
         if target.startswith("!"):          # "!x" in an allow context is an exclusion
             self.deny(target[1:])
             return
-        self._add(target, self._nets, self._hosts, self._wild)
+        self._add(target, self._nets, self._hosts, self._wild, self._globs)
 
     def deny(self, target: str) -> None:
         """Exclude a target: it is refused even if the allowlist would permit it."""
         target = target.strip().lstrip("!").strip()
         if not target:
             return
-        self._add(target, self._deny_nets, self._deny_hosts, self._deny_wild)
+        self._add(target, self._deny_nets, self._deny_hosts, self._deny_wild, self._deny_globs)
 
     def clear(self) -> None:
         """Drop all allow and deny rules (keeps ``enabled`` as-is)."""
-        self._nets, self._hosts, self._wild = [], set(), set()
-        self._deny_nets, self._deny_hosts, self._deny_wild = [], set(), set()
+        self._nets, self._hosts, self._wild, self._globs = [], set(), set(), set()
+        self._deny_nets, self._deny_hosts = [], set()
+        self._deny_wild, self._deny_globs = set(), set()
 
     def load_text(self, text: str) -> None:
         """Add rules from text: one target per line, ``#`` starts a comment, a
@@ -80,12 +87,15 @@ class Scope:
 
     @staticmethod
     def _match(target: str, nets: list[ipaddress._BaseNetwork],
-               hosts: set[str], wild: set[str]) -> bool:
+               hosts: set[str], wild: set[str], globs: set[str]) -> bool:
         low = target.lower()
         if low in hosts:
             return True
         for base in wild:                   # "*.acme.co" matches acme.co and subdomains
             if low == base or low.endswith("." + base):
+                return True
+        for g in globs:                     # "*test*.acme.com", "*.acme.*", …
+            if fnmatch.fnmatch(low, g):
                 return True
         try:
             net = ipaddress.ip_network(target, strict=False)
@@ -101,10 +111,27 @@ class Scope:
         return False
 
     def _denied(self, target: str) -> bool:
-        return self._match(target, self._deny_nets, self._deny_hosts, self._deny_wild)
+        return self._match(target, self._deny_nets, self._deny_hosts,
+                           self._deny_wild, self._deny_globs)
 
     def _allowed(self, target: str) -> bool:
-        return self._match(target, self._nets, self._hosts, self._wild)
+        return self._match(target, self._nets, self._hosts, self._wild, self._globs)
+
+    # Precedence (most specific wins): an explicitly-listed exact host beats a
+    # wildcard/glob on the other side. So a program's explicit in-scope exception to
+    # a broad "*test*" exclusion is honoured, while the exclusion still blocks
+    # everything else under the in-scope wildcard. An exact deny still wins outright.
+    def _status(self, target: str) -> str:
+        low = target.strip().lower()
+        if not low:
+            return "out"
+        if low in self._deny_hosts:         # explicit exclusion: always wins
+            return "excluded"
+        if low in self._hosts:              # explicit in-scope host: beats wildcard/glob deny
+            return "in"
+        if self._denied(low):               # wildcard/glob/net exclusion
+            return "excluded"
+        return "in" if self._allowed(low) else "out"
 
     def check(self, targets: list[str]) -> None:
         if not self.enabled:
@@ -113,9 +140,10 @@ class Scope:
             t = t.strip()
             if not t:
                 continue
-            if self._denied(t):             # exclusions win over the allowlist
+            status = self._status(t)
+            if status == "excluded":        # exclusions win over the allowlist
                 raise ScopeError(f"target excluded by scope deny-list: {t}")
-            if not self._allowed(t):
+            if status != "in":
                 raise ScopeError(f"target out of scope: {t} (add it with `scope allow {t}`)")
 
     def classify(self, target: str) -> str:
@@ -125,18 +153,15 @@ class Scope:
         matching the gate enforces, so UI labels can't drift from ``check``."""
         if not self.enabled:
             return "off"
-        t = target.strip()
-        if not t:
-            return "out"
-        if self._denied(t):
-            return "excluded"
-        return "in" if self._allowed(t) else "out"
+        return self._status(target)
 
     def show(self) -> list[str]:
         allow = ([str(n) for n in self._nets]
                  + sorted("*." + w for w in self._wild)
+                 + sorted(self._globs)
                  + sorted(self._hosts))
         deny = (["!" + str(n) for n in self._deny_nets]
                 + sorted("!*." + w for w in self._deny_wild)
+                + sorted("!" + g for g in self._deny_globs)
                 + sorted("!" + h for h in self._deny_hosts))
         return allow + deny

@@ -97,3 +97,42 @@ def test_classify_off_when_disabled():
     s = Scope(allow=["*.example.com"], enabled=False)
     assert s.classify("anything.org") == "off"
     assert s.classify("api.example.com") == "off"
+
+
+def test_glob_exclusion_is_enforced():
+    # a HackerOne-style "*test*"/"*api-v3*" exclusion must block hosts the broad
+    # "*.acme.com" allow would otherwise permit (regression: these were ignored,
+    # so excluded hosts fell through the wildcard allow).
+    s = Scope(allow=["*.acme.com"], deny=["*test*.acme.com", "*api-v3*.acme.com"])
+    assert s.classify("api.acme.com") == "in"
+    assert s.classify("test.acme.com") == "excluded"
+    assert s.classify("foo-test.acme.com") == "excluded"
+    assert s.classify("api-v3.acme.com") == "excluded"
+    import pytest
+    with pytest.raises(ScopeError):
+        s.check(["foo-test.acme.com"])
+
+
+def test_explicit_host_beats_wildcard_exclusion():
+    # a program's explicit in-scope exception to a broad exclusion is honoured
+    # (most-specific wins), while the exclusion still blocks everything else.
+    s = Scope(allow=["*.acme.com", "tokenizertest.acme.com"], deny=["*test*.acme.com"])
+    assert s.classify("tokenizertest.acme.com") == "in"     # explicit allow wins
+    assert s.classify("other-test.acme.com") == "excluded"  # still excluded
+
+
+def test_exact_deny_still_wins_outright():
+    s = Scope(allow=["*.acme.com", "legacy.acme.com"], deny=["legacy.acme.com"])
+    assert s.classify("legacy.acme.com") == "excluded"      # explicit deny beats explicit allow
+
+
+def test_wildcard_tld_glob():
+    s = Scope(allow=["*.acme.com"], deny=["*api-v3*.acme.*"])
+    assert s.classify("api-v3.acme.com") == "excluded"
+    assert s.classify("foo-api-v3-bar.acme.com") == "excluded"
+
+
+def test_glob_rules_appear_in_show():
+    s = Scope(allow=["*.acme.com"], deny=["*test*.acme.com"])
+    rules = s.show()
+    assert "*.acme.com" in rules and "!*test*.acme.com" in rules
