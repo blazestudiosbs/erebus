@@ -5,6 +5,17 @@ this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 ### Added
+- **Safe PoC verification** (`auxiliary/verify/safe_poc`): run a *real*, minimal,
+  non-destructive, in-scope proof of concept for a finding and capture redacted evidence
+  straight into the report — the "actually prove it" step of a bounty, kept inside
+  find-and-triage. It issues **one** request (two for a two-account access-control/IDOR
+  differential on your *own* test accounts), is scope-gated like every module, and writes
+  a redacted evidence bundle + a finding + a notes line. Enforced safety envelope
+  (`erebus/lib/safepoc.py`): reads (`GET`/`HEAD`) by default; state-changing methods need
+  an explicit `ALLOW_WRITE` and are **always refused against PCI hosts** (`PCI_HOSTS`);
+  a request carrying a **real (non-test) card number is blocked before a byte is sent**;
+  and secrets (Authorization/Cookie/token) and card numbers are masked in everything
+  stored. It is not an exploit runner — no spray, fuzz, chain, or attacker payloads.
 - **Everything in the console is logged and noted for the report**: each command run in the
   embedded TUI console is now auto-journalled two ways — a concise, timestamped bullet into the
   engagement **notes** (``$EREBUS_NOTES`` / ``~/.erebus/notes.md``, the same file the operation
