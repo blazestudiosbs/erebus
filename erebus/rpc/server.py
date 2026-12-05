@@ -51,6 +51,7 @@ from .graph import build_graph
 
 _DASHBOARD = Path(__file__).with_name("dashboard.html")
 _STREAM_PING_SECONDS = 25.0   # keepalive cadence for the WS/SSE event streams
+_SCOPE_UPLOAD_MAX = 4 * 1024 * 1024   # cap on an uploaded scope file (bytes)
 _RPC_HINT = 'The RPC server needs FastAPI + uvicorn. Install with: pip install -e ".[rpc]"'
 _LIVE_HINT = "the live (amnesic) edition does not serve the dashboard"
 
@@ -299,6 +300,45 @@ def create_app(framework: Any, token: str | None = None,
     @app.get("/scope")
     async def scope_show() -> dict[str, Any]:
         return {"enabled": framework.scope.enabled, "rules": framework.scope.show()}
+
+    @app.get("/scopes")
+    async def scopes_list() -> dict[str, Any]:
+        """List the scope drop-folder — files you can load with `scope import <name>`."""
+        from ..lib import scopes
+        files = [{"name": p.name, "stem": p.stem, "ext": p.suffix.lstrip("."),
+                  "bytes": p.stat().st_size} for p in scopes.list_scopes()]
+        return {"dir": str(scopes.scopes_dir()), "files": files}
+
+    @app.post("/scopes", dependencies=[Depends(require_token)])
+    async def scopes_upload(payload: Dict[str, Any]) -> dict[str, Any]:  # noqa: UP006
+        """Upload a scope file into the server's drop-folder. Body: {name, content}.
+        Lets you push a HackerOne export from a browser / command-center / curl to the
+        box Erebus runs on, then load it with `scope import <name>`."""
+        from ..lib import scopes
+        raw_name = str(payload.get("name") or "").strip()
+        content = payload.get("content")
+        if not raw_name or not isinstance(content, str):
+            raise HTTPException(status_code=400, detail="need 'name' and string 'content'")
+        # basename only — never let an upload escape the folder
+        name = os.path.basename(raw_name)
+        if name != raw_name or not name or name.startswith("."):
+            raise HTTPException(status_code=400, detail="invalid file name")
+        if os.path.splitext(name)[1].lower() not in scopes.SCOPE_EXTS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"extension must be one of {', '.join(scopes.SCOPE_EXTS)}")
+        data = content.encode("utf-8", "replace")
+        if len(data) > _SCOPE_UPLOAD_MAX:
+            raise HTTPException(status_code=413, detail="scope file too large (max 4 MiB)")
+        dest = scopes.ensure_dir() / name
+        try:
+            fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(data)
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail=f"write failed: {exc}") from None
+        return {"written": True, "name": name, "stem": dest.stem,
+                "bytes": len(data), "dir": str(scopes.scopes_dir())}
 
     @app.get("/research")
     async def research() -> dict[str, Any]:
@@ -566,12 +606,26 @@ def create_app(framework: Any, token: str | None = None,
     @app.post("/engagement", dependencies=[Depends(require_token)])
     async def engagement_new(payload: Dict[str, Any]) -> dict[str, Any]:  # noqa: UP006
         from erebus.lib import engagement as eng
+        from erebus.lib import scopes
         program = str(payload.get("program", "")).strip()
         if not program:
             raise HTTPException(status_code=400, detail="missing 'program'")
+        # Either inline scope text, or the name of a file in the server's drop-folder.
+        scope_text = str(payload.get("scope", ""))
+        scope_name = str(payload.get("scope_name", "")).strip()
+        if scope_name and not scope_text.strip():
+            resolved = scopes.resolve(scope_name)
+            if resolved is None:
+                raise HTTPException(status_code=404,
+                                    detail=f"no scope '{scope_name}' in the drop-folder")
+            try:
+                scope_text = resolved.read_text()
+            except OSError as exc:
+                raise HTTPException(status_code=500,
+                                    detail=f"cannot read {scope_name}: {exc}") from None
         try:
             return eng.setup(framework, str(payload.get("platform", "")),
-                             program, str(payload.get("scope", "")))
+                             program, scope_text)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from None
 

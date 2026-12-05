@@ -5,6 +5,14 @@ this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 ### Added
+- **Upload scopes to the server over the API/dashboard**: push a scope file to the box Erebus
+  runs on without shell access to it. `GET /scopes` lists the drop-folder; token-gated
+  `POST /scopes` ({name, content}) writes a file into it (basename-only, extension-whitelisted,
+  4 MiB cap, 0600). `POST /engagement` now also accepts `scope_name` to set up straight from a
+  server-side scope by name. The dashboard's New Engagement panel gains an "Upload file →
+  server" button, a "scopes on server" picker, and a "Set up from this" button — so from your
+  browser (or command-center, or a curl one-liner) you drop a HackerOne export onto the server
+  and load it, then `scope import <name>` / the picker uses it.
 - **Common scope drop-folder (`scopes` console command)**: download a program's scope into
   one folder and load it by name instead of typing a path. The folder is `$EREBUS_SCOPES`
   (default `~/.erebus/scopes`). `scopes` lists what's in it; `scope import <name>` and

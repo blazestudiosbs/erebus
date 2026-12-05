@@ -95,6 +95,21 @@ engagement new hackerone deriv deriv     # open a full engagement from it
 Scope files are engagement data — they're gitignored, so the folder is tracked but
 its contents aren't.
 
+**Uploading without server shell access.** You don't need to SCP into the box: the API
+takes uploads. `GET /scopes` lists the folder and token-gated `POST /scopes` writes to it.
+From the **dashboard**, the New Engagement panel has *Upload file → server*, a *scopes on
+server* picker and *Set up from this*. From a shell (e.g. Windows PowerShell), a one-liner:
+
+```powershell
+$body = @{ name = "deriv.csv"; content = (Get-Content -Raw .\deriv.csv) } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri http://<host>:8777/scopes `
+  -Headers @{ Authorization = "Bearer $env:EREBUS_RPC_TOKEN" } `
+  -ContentType application/json -Body $body
+```
+
+Then in the console: `scopes` → `scope import deriv`, or set up straight from it with
+`POST /engagement {"scope_name":"deriv", ...}` (the dashboard's *Set up from this* does this).
+
 ## Pinning scope at boot
 
 Drop a scope file at `deploy/scope.txt`, then uncomment the `--scope=/data/scope.txt`
