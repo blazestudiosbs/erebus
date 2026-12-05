@@ -23,7 +23,7 @@ from typing import Any
 from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal
+from textual.containers import Horizontal, Vertical
 from textual.widgets import (
     Button,
     DataTable,
@@ -43,19 +43,56 @@ from erebus.ui import tui
 
 _SEV = ("critical", "high", "medium", "low", "info")
 
+# Curated colour schemes offered in Settings (all built into Textual).
+_THEMES = ["tokyo-night", "nord", "gruvbox", "dracula", "catppuccin-mocha",
+           "monokai", "solarized-dark", "textual-light"]
+_DEFAULT_THEME = "tokyo-night"
+_LAYOUTS = ["right", "bottom", "tab"]      # where the console lives
+
+
+def _cfg_path() -> Path:
+    import os
+    home = Path(os.environ.get("EREBUS_HOME", "~/.erebus")).expanduser()
+    return home / "tui.json"
+
+
+def _load_cfg() -> dict[str, Any]:
+    import json
+    try:
+        data = json.loads(_cfg_path().read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_cfg(cfg: dict[str, Any]) -> None:
+    import json
+    try:
+        p = _cfg_path()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+    except OSError:
+        pass
+
 
 class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives in ui/tui
     TITLE = "Erebus"
+    # All colours come from the active Textual theme, so one scheme drives the whole UI
+    # and switching the theme in Settings recolours everything consistently.
     CSS = """
-    Screen { background: #090b11; }
-    #statusbar { height: 1; background: #140f22; color: #b48bff; padding: 0 1; }
-    #statusbar .warn { color: #ffb454; }
+    #statusbar { height: 1; background: $panel; color: $accent; padding: 0 1; }
     DataTable { height: 1fr; }
-    .tile { width: 1fr; height: 5; border: round #242c3d; content-align: center middle; }
-    .panel { border: round #242c3d; padding: 0 1; }
-    Log { height: 1fr; border: round #242c3d; }
+    .tile { width: 1fr; height: 5; border: round $accent; content-align: center middle; }
+    .panel { border: round $panel; padding: 0 1; }
+    Log { height: 1fr; border: round $panel; }
     #upd_log { height: 12; }
     .act { margin: 1 1 0 0; }
+    #main { height: 1fr; }
+    TabbedContent { width: 1fr; }
+    #console_panel { width: 46%; border-left: solid $accent; padding: 0 1; }
+    #console_panel.bottom { width: 1fr; height: 42%; border-top: solid $accent;
+        border-left: none; }
+    #console_log { height: 1fr; }
     """
     BINDINGS = [
         Binding("q", "quit", "Quit"),
@@ -65,6 +102,7 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         Binding("u", "goto_update", "Update"),
         Binding("c", "goto_companion", "Companion"),
         Binding("t", "goto_console", "Console"),
+        Binding("g", "goto_settings", "Settings"),
     ]
 
     def __init__(self, framework: Any) -> None:
@@ -74,20 +112,46 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         self._scope_names: list[str] = []
         self._companion_on = False
         self._console: Any = None
+        cfg = _load_cfg()
+        self._theme_name: str = str(cfg.get("theme")) if cfg.get("theme") in _THEMES \
+            else _DEFAULT_THEME
+        self._layout: str = str(cfg.get("layout")) if cfg.get("layout") in _LAYOUTS else "right"
 
     def compose(self) -> ComposeResult:
         yield Static(id="statusbar")
+        # The console lives beside the tabs (right/bottom), or as its own tab.
+        if self._layout == "right":
+            with Horizontal(id="main"):
+                yield from self._compose_tabs(console_tab=False)
+                yield from self._compose_console_panel("")
+        elif self._layout == "bottom":
+            with Vertical(id="main"):
+                yield from self._compose_tabs(console_tab=False)
+                yield from self._compose_console_panel("bottom")
+        else:
+            with Vertical(id="main"):
+                yield from self._compose_tabs(console_tab=True)
+        yield Footer()
+
+    def _compose_console_panel(self, extra: str) -> ComposeResult:
+        with Vertical(id="console_panel", classes=extra):
+            yield Static("Console", classes="panel")
+            yield Log(id="console_log", highlight=False)
+            yield Input(placeholder="erebus console — scope show · recon <domain> probe · "
+                        "use/set/run · engagement new …", id="console_cmd")
+
+    def _compose_tabs(self, console_tab: bool) -> ComposeResult:
         with TabbedContent(initial="tab_overview"):
             with TabPane("Overview", id="tab_overview"):
                 with Horizontal(id="tiles"):
                     for key in ("hosts", "services", "critical", "high", "findings"):
                         yield Static(id=f"tile_{key}", classes="tile")
                 yield Static(id="ov_detail", classes="panel")
-            with TabPane("Console", id="tab_console"):
-                yield Log(id="console_log", highlight=False)
-                yield Input(placeholder="erebus console — run a command "
-                            "(scope show · recon <domain> probe · use <mod> · set · run · "
-                            "engagement new …), Enter to run", id="console_cmd")
+            if console_tab:
+                with TabPane("Console", id="tab_console"):
+                    yield Log(id="console_log", highlight=False)
+                    yield Input(placeholder="erebus console — run a command, Enter to run",
+                                id="console_cmd")
             with TabPane("Recon", id="tab_recon"):
                 yield DataTable(id="recon_tbl")
             with TabPane("Findings", id="tab_findings"):
@@ -123,13 +187,26 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
                 yield Input(placeholder="ask the companion about this engagement…",
                             id="comp_input", disabled=True)
                 yield Log(id="comp_log")
-        yield Footer()
+            with TabPane("Settings", id="tab_settings"):
+                yield Static("Colour scheme — applies instantly", classes="panel")
+                yield Select([(t, t) for t in _THEMES], value=self._theme_name,
+                             allow_blank=False, id="set_theme")
+                yield Static("Console layout — saved; applies on next launch", classes="panel")
+                yield Select([("console on the right", "right"),
+                              ("console on the bottom", "bottom"),
+                              ("console as a tab", "tab")],
+                             value=self._layout, allow_blank=False, id="set_layout")
+                yield Static(id="set_status", classes="panel")
 
     def on_mount(self) -> None:
-        self.query_one("#recon_tbl", DataTable).add_columns("host", "status", "scope")
-        self.query_one("#find_tbl", DataTable).add_columns("sev", "host", "title")
-        self.query_one("#jobs_tbl", DataTable).add_columns("job", "state")
-        self.query_one("#scope_tbl", DataTable).add_columns("name", "type", "size")
+        self.theme = self._theme_name
+        for tid, cols in (("#recon_tbl", ("host", "status", "scope")),
+                          ("#find_tbl", ("sev", "host", "title")),
+                          ("#jobs_tbl", ("job", "state")),
+                          ("#scope_tbl", ("name", "type", "size"))):
+            tbl = self.query_one(tid, DataTable)
+            if not tbl.columns:
+                tbl.add_columns(*cols)
         self.query_one("#comp_hint", Static).update(self._companion_hint())
         self.refresh_data()
         self.set_interval(2.5, self.refresh_data)
@@ -205,7 +282,30 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         self.query_one(TabbedContent).active = "tab_companion"
 
     def action_goto_console(self) -> None:
-        self.query_one(TabbedContent).active = "tab_console"
+        # only a tab-layout has a Console tab; otherwise focus the side/bottom panel input
+        try:
+            self.query_one(TabbedContent).active = "tab_console"
+        except Exception:  # noqa: BLE001
+            self.query_one("#console_cmd", Input).focus()
+
+    def action_goto_settings(self) -> None:
+        self.query_one(TabbedContent).active = "tab_settings"
+
+    # -- settings: theme (live) + layout (persisted, next launch) -----------
+    def on_select_changed(self, event: Select.Changed) -> None:
+        if event.select.id == "set_theme":
+            name = str(event.value)
+            self.theme = name
+            self._theme_name = name
+            self._persist()
+        elif event.select.id == "set_layout":
+            self._layout = str(event.value)
+            self._persist()
+            self.query_one("#set_status", Static).update(
+                f"[green]layout set to '{self._layout}'[/] — relaunch the TUI to apply it")
+
+    def _persist(self) -> None:
+        _save_cfg({"theme": self._theme_name, "layout": self._layout})
 
     # -- embedded console (drives the SAME framework; tabs update live) ------
     def _get_console(self) -> Any:

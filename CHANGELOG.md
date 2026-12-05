@@ -5,6 +5,13 @@ this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 ### Added
+- **TUI themes, layouts and a Settings tab**: the cockpit now has one unified colour scheme
+  driven by the active theme (all colours come from theme variables, so nothing is off-palette),
+  and a **Settings** tab (`g`) to change it. Pick from 8 built-in colour schemes (tokyo-night
+  default, nord, gruvbox, dracula, catppuccin-mocha, monokai, solarized-dark, textual-light) —
+  applies instantly. Choose where the **console** lives: **on the right** (new default, a
+  persistent side panel beside the tabs), on the bottom, or as a tab — the layout is saved and
+  applies on next launch. Settings persist to `~/.erebus/tui.json`.
 - **Console inside the TUI**: a new **Console tab** (`t`) is a full embedded `ereconsole` that
   drives the *same* framework the cockpit shows — one process, one datastore. Run a command
   there (`scope show`, `recon <domain> probe`, `use/set/run`, `engagement new …`) and every
