@@ -12,6 +12,15 @@ this project uses [Semantic Versioning](https://semver.org).
   or hit "Suggest next steps". The LLM call runs in a worker thread and errors surface in the pane.
 
 ### Fixed
+- **Scope gate: glob exclusions were silently ignored** (safety-critical). HackerOne-style
+  mid-name wildcard exclusions like `*test*.acme.com`, `*api-v3*.acme.com`, `*staging*.acme.com`
+  (and wildcard-TLD forms like `*api-v3*.acme.*`) matched nothing, so hosts a program lists **out
+  of scope** fell through a broad in-scope `*.acme.com` allow and would have been scanned. The
+  matcher now handles general glob patterns (via `fnmatch`) on both allow and deny. Also fixed
+  **precedence to most-specific-wins**: an explicitly-listed in-scope host (e.g. a program's
+  `tokenizertest.acme.com` exception to `*test*`) now beats a wildcard/glob exclusion, while the
+  exclusion still blocks everything else under the wildcard; an explicit deny host still wins
+  outright. `scope show` lists glob rules too.
 - **TUI crashed on launch** (`erebus tui`): the update-status check ran on the app thread, so
   its `call_from_thread` UI update raised "must run in a different thread from the app". The
   update check/apply now run under `@work(thread=True)`, and `_apply_update` schedules the
