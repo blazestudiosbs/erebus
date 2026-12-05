@@ -15,6 +15,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal
@@ -103,7 +104,7 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         self.query_one("#scope_tbl", DataTable).add_columns("name", "type", "size")
         self.refresh_data()
         self.set_interval(2.5, self.refresh_data)
-        self.run_worker(self._check_update, thread=True)
+        self._check_update()
 
     # -- refresh ------------------------------------------------------------
     def refresh_data(self) -> None:
@@ -262,12 +263,16 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         if event.button.id == "scope_load":
             self._load_scope_path(self.query_one("#scope_path", Input).value)
         elif event.button.id == "upd_check":
-            self.run_worker(self._check_update, thread=True)
+            self._check_update()
         elif event.button.id == "upd_apply":
             self.query_one("#upd_log", Log).write_line("applying update…")
-            self.run_worker(self._apply_update, thread=True)
+            self._apply_update()
 
-    # -- update workers (threaded: git/pip block) ---------------------------
+    # -- update workers (git/pip block, so run off the app thread) ----------
+    # @work(thread=True) guarantees a real worker thread, so the call_from_thread
+    # UI updates inside are valid; never invoke these via call_from_thread (that
+    # would run them ON the app thread and the call_from_thread calls would fail).
+    @work(thread=True, exclusive=True)
     def _check_update(self) -> None:
         st = updater.check()
         text = f"[b]{updater.summary_line(st)}[/]  (on {st.get('current') or '?'})"
@@ -276,6 +281,7 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
                 f"  {c['sha']}  {c['subject']}" for c in st["commits"])
         self.call_from_thread(self.query_one("#upd_status", Static).update, text)
 
+    @work(thread=True, exclusive=True)
     def _apply_update(self) -> None:
         log = self.query_one("#upd_log", Log)
 
@@ -286,7 +292,7 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         if not res["ok"]:
             self.call_from_thread(log.write_line, f"FAILED: {res['error']}")
         else:
-            self.call_from_thread(self._check_update)
+            self._check_update()   # schedules a fresh worker; not call_from_thread
 
     # -- helpers ------------------------------------------------------------
     def _scope_asset(self, host: str) -> str:

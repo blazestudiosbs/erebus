@@ -71,3 +71,26 @@ def test_scope_load_by_path(tmp_path, monkeypatch):
     asyncio.run(drive())
     assert "*.newprog.com" in fw.scope.show()                       # imported into the gate
     assert (tmp_path / "scopes" / "newprog.csv").is_file()          # copied into the drop-folder
+
+
+def test_update_worker_runs_off_app_thread(tmp_path, monkeypatch):
+    # regression: the update check/apply must run in a worker thread so their
+    # call_from_thread UI updates are valid (not "must run in a different thread").
+    from erebus.lib import updater
+    monkeypatch.setattr(updater, "check", lambda fetch=True: {
+        "is_git": True, "current": "abc1234", "upstream": "origin/main", "behind": 0,
+        "ahead": 0, "commits": [], "update_available": False, "error": ""})
+    monkeypatch.setattr(updater, "run_update",
+                        lambda **k: {"ok": True, "head": "abc1234", "log": ["done"], "error": ""})
+    from erebus.core.framework import Framework
+    app = ErebusApp(Framework())
+
+    async def drive():
+        async with app.run_test() as pilot:
+            await pilot.pause(0.3)       # on_mount's _check_update worker
+            app._check_update()
+            app._apply_update()          # ends by scheduling another check
+            await pilot.pause(0.5)
+        return [repr(w.error) for w in app.workers if getattr(w, "error", None)]
+
+    assert asyncio.run(drive()) == []    # no worker raised (no call_from_thread error)
