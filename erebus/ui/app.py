@@ -22,6 +22,7 @@ from textual.widgets import (
     Button,
     DataTable,
     Footer,
+    Input,
     Log,
     Static,
     TabbedContent,
@@ -80,6 +81,11 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
             with TabPane("Jobs", id="tab_jobs"):
                 yield DataTable(id="jobs_tbl")
             with TabPane("Scopes", id="tab_scopes"):
+                yield Static(id="scope_dir", classes="panel")
+                with Horizontal():
+                    yield Input(placeholder="paste the path to a .csv/.json/.txt scope, "
+                                "Enter to load", id="scope_path")
+                    yield Button("Load path", id="scope_load", classes="act")
                 yield DataTable(id="scope_tbl")
                 yield Static(id="scope_status")
             with TabPane("Update", id="tab_update"):
@@ -153,6 +159,10 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         for p in scopelib.list_scopes():
             self._scope_names.append(p.stem)
             st.add_row(p.stem, p.suffix.lstrip("."), f"{max(1, p.stat().st_size // 1024)} KB")
+        hint = "select a row + [b]i[/] to import" if self._scope_names else \
+            "[dim]none here yet — paste a path above, or drop files in this folder[/]"
+        self.query_one("#scope_dir", Static).update(
+            f"drop-folder: [b]{scopelib.scopes_dir()}[/]\n{hint}")
 
     # -- actions ------------------------------------------------------------
     def action_refresh(self) -> None:
@@ -191,12 +201,46 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         tbl = self.query_one("#scope_tbl", DataTable)
         if tbl.cursor_row is None or tbl.cursor_row >= len(self._scope_names):
             return
-        name = self._scope_names[tbl.cursor_row]
-        path = scopelib.resolve(name)
-        if path is None:
+        path = scopelib.resolve(self._scope_names[tbl.cursor_row])
+        if path is not None:
+            self._apply_scope(path)
+
+    def _load_scope_path(self, raw: str) -> None:
+        """Load a scope the user typed/pasted as a path: copy it into the drop-folder
+        (so it's saved and listed), then import it into the gate."""
+        import shutil
+        raw = (raw or "").strip().strip('"')
+        if not raw:
             return
+        src = scopelib.resolve(raw)
+        if src is None:
+            self.query_one("#scope_status", Static).update(
+                f"[red]no file at '{raw}'[/] — check the path")
+            return
+        dest = src
+        folder = scopelib.scopes_dir()
+        if src.parent.resolve() != folder.resolve():       # copy external files in to persist
+            try:
+                scopelib.ensure_dir()
+                dest = folder / src.name
+                shutil.copyfile(src, dest)
+            except OSError as exc:
+                self.query_one("#scope_status", Static).update(f"[red]copy failed: {exc}[/]")
+                return
+        self.query_one("#scope_path", Input).value = ""
+        self._apply_scope(dest)
+
+    def _apply_scope(self, path: Any) -> None:
         from erebus.lib import h1scope
-        parsed = h1scope.parse(path.read_text())
+        try:
+            parsed = h1scope.parse(path.read_text())
+        except OSError as exc:
+            self.query_one("#scope_status", Static).update(f"[red]cannot read {path}: {exc}[/]")
+            return
+        if not parsed.rules:
+            self.query_one("#scope_status", Static).update(
+                f"[yellow]{path.name}: no in-scope targets parsed[/] — is it a scope export?")
+            return
         for rule in parsed.rules:
             self.fw.scope.allow(rule)
         for rule in parsed.deny:
@@ -205,12 +249,19 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         if callable(sync):
             sync()
         self.query_one("#scope_status", Static).update(
-            f"[green]imported {name}: {len(parsed.rules)} in-scope, "
-            f"{len(parsed.deny)} excluded[/] — review `scope show`")
+            f"[green]imported {path.name}: {len(parsed.rules)} in-scope, "
+            f"{len(parsed.deny)} excluded[/] — gate ON · review on the Overview tab")
+        self.notify(f"scope loaded: {len(parsed.rules)} in-scope rule(s)")
         self.refresh_data()
 
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        if event.input.id == "scope_path":
+            self._load_scope_path(event.value)
+
     def on_button_pressed(self, event: Button.Pressed) -> None:
-        if event.button.id == "upd_check":
+        if event.button.id == "scope_load":
+            self._load_scope_path(self.query_one("#scope_path", Input).value)
+        elif event.button.id == "upd_check":
             self.run_worker(self._check_update, thread=True)
         elif event.button.id == "upd_apply":
             self.query_one("#upd_log", Log).write_line("applying update…")

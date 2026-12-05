@@ -48,3 +48,26 @@ def test_app_mounts_and_findings_draft(tmp_path, monkeypatch):
     assert drafts, "H1 submission draft was written"
     text = drafts[0].read_text()
     assert "HackerOne submission" in text and "AKIAIOSFODNN7EXAMPLE" not in text
+
+
+def test_scope_load_by_path(tmp_path, monkeypatch):
+    # the user pastes a path to a CSV sitting outside the drop-folder; the TUI copies it
+    # into the folder and imports it into the gate.
+    monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
+    monkeypatch.setenv("EREBUS_SCOPES", str(tmp_path / "scopes"))
+    csv = tmp_path / "Downloads" / "newprog.csv"
+    csv.parent.mkdir(parents=True)
+    csv.write_text("identifier,asset_type,eligible_for_submission\n"
+                   "*.newprog.com,WILDCARD,true\nads.newprog.com,URL,false\n")
+
+    from erebus.core.framework import Framework
+    fw = Framework()
+    app = ErebusApp(fw)
+
+    async def drive():
+        async with app.run_test():
+            app._load_scope_path(str(csv))
+
+    asyncio.run(drive())
+    assert "*.newprog.com" in fw.scope.show()                       # imported into the gate
+    assert (tmp_path / "scopes" / "newprog.csv").is_file()          # copied into the drop-folder
