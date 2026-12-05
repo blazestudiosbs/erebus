@@ -94,3 +94,45 @@ def test_update_worker_runs_off_app_thread(tmp_path, monkeypatch):
         return [repr(w.error) for w in app.workers if getattr(w, "error", None)]
 
     assert asyncio.run(drive()) == []    # no worker raised (no call_from_thread error)
+
+
+def test_companion_is_off_by_default_and_toggles(monkeypatch, tmp_path):
+    monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
+    # stub the LLM so nothing real is contacted; record what the copilot was asked
+    asked: list[str] = []
+    import erebus.connectors.llm as llm
+    import erebus.copilot as copilot
+
+    class _FakeConn:
+        def __init__(self, *a, **k): ...
+    class _FakeCopilot:
+        def __init__(self, fw, conn): ...
+        def ask(self, q, max_tokens=512):
+            asked.append(q)
+            return "run auxiliary/scanner/http_probe next"
+    monkeypatch.setattr(llm, "LLMConnector", _FakeConn)
+    monkeypatch.setattr(copilot, "Copilot", _FakeCopilot)
+
+    from textual.widgets import Switch
+
+    from erebus.core.framework import Framework
+    app = ErebusApp(Framework())
+
+    async def drive():
+        async with app.run_test() as pilot:
+            # off by default: asking does not reach the copilot
+            assert app._companion_on is False
+            app._ask_companion("hi")
+            await pilot.pause(0.2)
+            off_calls = list(asked)
+            # toggle on, then ask -> the read-only copilot is consulted
+            app.query_one("#comp_switch", Switch).value = True
+            await pilot.pause(0.1)
+            app._ask_companion("what next?")
+            await pilot.pause(0.3)
+            return off_calls
+
+    off_calls = asyncio.run(drive())
+    assert off_calls == []                       # gated while off
+    assert asked == ["what next?"]               # consulted once, only after toggling on
+    assert [repr(w.error) for w in app.workers if getattr(w, "error", None)] == []

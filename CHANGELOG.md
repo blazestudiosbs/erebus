@@ -4,6 +4,13 @@ All notable changes to Erebus. Format based on [Keep a Changelog](https://keepac
 this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
+### Added
+- **Companion tab in the TUI**: an advisory AI copilot you toggle on/off (`c` jumps to it), off
+  by default. When on, it reads the live engagement state and suggests next steps / which Erebus
+  modules to run — it **never runs anything itself** (it reuses the read-only `copilot.Copilot`).
+  Pick the provider (ollama default, or anthropic/openai with a key in the vault); ask a question
+  or hit "Suggest next steps". The LLM call runs in a worker thread and errors surface in the pane.
+
 ### Fixed
 - **TUI crashed on launch** (`erebus tui`): the update-status check ran on the app thread, so
   its `call_from_thread` UI update raised "must run in a different thread from the app". The
