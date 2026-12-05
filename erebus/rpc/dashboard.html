@@ -593,6 +593,13 @@
           <input id="eng-program" placeholder="program handle (e.g. acme)" style="background:rgba(10,8,18,0.7);border:1px solid #2a2340;border-radius:8px;padding:8px 10px;color:#e6e1ff"/>
           <label style="color:#9a92c0;font-size:13px">scope file <input type="file" id="eng-file" accept=".txt,.json,.csv,.md"/></label>
         </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+          <span style="color:#9a92c0;font-size:13px">scopes on server:</span>
+          <select id="eng-serverscope" title="scope files in the server drop-folder" style="background:rgba(10,8,18,0.7);border:1px solid #2a2340;border-radius:8px;padding:6px 9px;color:#e6e1ff"></select>
+          <button id="eng-serverload">Set up from this</button>
+          <button id="eng-upload" title="upload the chosen scope file to the server folder">Upload file &rarr; server</button>
+          <span id="eng-upstatus" style="color:#9a92c0;font-size:12px"></span>
+        </div>
         <textarea class="notes-ta" id="eng-scope" spellcheck="false" placeholder="Paste the program scope - one asset per line, or a HackerOne scope export (CSV or JSON). The CSV is what HackerOne's 'Export scopes' button gives you; paste it as-is.&#10;&#10;*.example.com&#10;api.example.com&#10;!legacy.example.com     (a ! line = out of scope, enforced)&#10;203.0.113.0/24"></textarea>
         <div style="margin-top:10px"><button id="eng-go">Set up engagement</button> <span id="eng-status" style="color:#9a92c0;font-size:13px;margin-left:8px"></span></div>
         <div id="eng-results" style="margin-top:14px"></div>
@@ -791,6 +798,45 @@
       rd.readAsText(file); }; }
     var go=document.getElementById('eng-go');   // wire here: inline onclick can't see IIFE scope
     if(go && !go._wired){ go._wired=true; go.onclick=engSetup; }
+    var up=document.getElementById('eng-upload');
+    if(up && !up._wired){ up._wired=true; up.onclick=engUpload; }
+    var sl=document.getElementById('eng-serverload');
+    if(sl && !sl._wired){ sl._wired=true; sl.onclick=engServerLoad; }
+    engScopesRefresh();
+  }
+  function engUpStatus(msg,color){ var s=document.getElementById('eng-upstatus');
+    if(s){ s.textContent=msg||''; s.style.color=color||'#9a92c0'; } }
+  function engScopesRefresh(){
+    var sel=document.getElementById('eng-serverscope'); if(!sel) return;
+    fetch('scopes',{headers:authH(),cache:'no-store'}).then(function(r){return r.json();})
+      .then(function(d){ var files=(d&&d.files)||[]; sel.innerHTML='';
+        if(!files.length){ var o=document.createElement('option'); o.value=''; o.textContent='(none on server yet)'; sel.appendChild(o); return; }
+        files.forEach(function(f){ var o=document.createElement('option'); o.value=f.stem; o.textContent=f.name+'  ('+Math.max(1,Math.round(f.bytes/1024))+' KB)'; sel.appendChild(o); }); })
+      .catch(function(){});
+  }
+  function engUpload(){
+    if(!hasTok()){ offlineMsg(engUpStatus); return; }
+    var f=document.getElementById('eng-file'); var file=f&&f.files&&f.files[0];
+    if(!file){ engUpStatus('choose a scope file first','#ff9d2e'); return; }
+    var rd=new FileReader(); rd.onload=function(){
+      engUpStatus('uploading...','');
+      apiPost('scopes',{name:file.name,content:rd.result}).then(function(res){
+        if(!res.ok){ engUpStatus((res.j&&res.j.detail)||('error '+res.status),'#ff5f6d'); return; }
+        engUpStatus('saved '+escHtml(res.j.name)+' to server','#4ade80'); engScopesRefresh(); }); };
+    rd.readAsText(file);
+  }
+  function engServerLoad(){
+    if(!hasTok()){ offlineMsg(engStatus); return; }
+    var platform=(document.getElementById('eng-platform')||{}).value||'generic';
+    var program=(((document.getElementById('eng-program')||{}).value)||'').trim();
+    var name=(document.getElementById('eng-serverscope')||{}).value||'';
+    if(!program){ engStatus('enter a program handle','#ff9d2e'); return; }
+    if(!name){ engStatus('no server scope selected (upload one first)','#ff9d2e'); return; }
+    engStatus('setting up from '+name+'...','');
+    apiPost('engagement',{platform:platform,program:program,scope_name:name}).then(function(res){
+      if(!res.ok){ engStatus((res.j&&res.j.detail)||('error '+res.status),'#ff5f6d'); return; }
+      engStatus('engagement #'+res.j.op+' ready','#4ade80'); engRender(res.j);
+      if(typeof loadScope==='function') loadScope(); });
   }
   function engStatus(msg,color){ var s=document.getElementById('eng-status');
     if(s){ s.textContent=msg||''; s.style.color=color||'#9a92c0'; } }
