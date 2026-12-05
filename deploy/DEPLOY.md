@@ -109,7 +109,6 @@ Invoke-RestMethod -Method Post -Uri http://<host>:8777/scopes `
 
 Then in the console: `scopes` → `scope import deriv`, or set up straight from it with
 `POST /engagement {"scope_name":"deriv", ...}` (the dashboard's *Set up from this* does this).
-
 ## Pinning scope at boot
 
 Drop a scope file at `deploy/scope.txt`, then uncomment the `--scope=/data/scope.txt`
