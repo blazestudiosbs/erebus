@@ -5,6 +5,11 @@ this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 ### Added
+- **Load a scope by path from the TUI Scopes tab**: a terminal can't accept an OS drag-and-drop,
+  so the Scopes tab now has a path field — paste the full path to a `.csv`/`.json`/`.txt` scope
+  (e.g. a HackerOne export in your Downloads), press Enter or "Load path", and Erebus copies it
+  into the drop-folder (so it's saved and listed) and imports it into the gate. The tab also shows
+  the drop-folder path, so you know where to drop files for the existing select-row-then-`i` flow.
 - **Textual TUI cockpit (`erebus tui`)**: a full-screen, tabbed live view of the engagement —
   Overview (counts + scope/op state), Recon (hosts with scope flags), Findings, Monitor (the last
   recon diff), Jobs, Scopes, and Update. Read-and-watch by default; two actions do something and
