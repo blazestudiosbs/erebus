@@ -26,6 +26,10 @@ services:
     restart: unless-stopped
     environment:
       EREBUS_HOME: /data
+      # Common scope drop-folder. Download a program's HackerOne CSV/JSON into the
+      # host's deploy/scopes/ (mounted below) and load it by name in the console:
+      #   scopes ; scope import <name> ; engagement new hackerone <program> <name>
+      EREBUS_SCOPES: /data/scopes
       # Fixed token so command-center can authenticate predictably. Required.
       EREBUS_TOKEN: ${EREBUS_RPC_TOKEN:?set EREBUS_RPC_TOKEN in deploy/.env}
     command:
@@ -40,6 +44,7 @@ services:
       # - --scope=/data/scope.txt
     volumes:
       - erebus_data:/data              # datastore, scope, notes, snapshots persist
+      - ./scopes:/data/scopes          # common drop-folder: download scopes here on the host
       # - ./scope.txt:/data/scope.txt:ro
     networks:
       - ctrl                           # control plane: reachable by command-center

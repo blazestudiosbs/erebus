@@ -6,6 +6,11 @@ vault.*
 !erebus/connectors/vault.py
 secrets.*
 
+# scope drop-folder contents are engagement data (keep the folder, not the scopes)
+deploy/scopes/*
+!deploy/scopes/.gitkeep
+!deploy/scopes/README.md
+
 # data / build artifacts
 *.sqlite
 *.sqlite3

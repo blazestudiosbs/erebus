@@ -52,6 +52,12 @@ def test_hardening_flags_present():
     assert any(str(v).startswith("erebus_data:/data") for v in svc["volumes"])
 
 
+def test_scope_dropfolder_mounted():
+    svc = _compose()["services"]["erebus"]
+    assert svc["environment"].get("EREBUS_SCOPES") == "/data/scopes"
+    assert any(str(v).startswith("./scopes:/data/scopes") for v in svc["volumes"])
+
+
 def test_env_example_has_no_real_token():
     example = (DEPLOY / ".env.example").read_text(encoding="utf-8")
     assert "EREBUS_RPC_TOKEN=" in example and "change-me" in example

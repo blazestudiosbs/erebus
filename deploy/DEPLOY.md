@@ -80,6 +80,21 @@ datastore, scope, engagement notes and recon snapshots. It survives container
 rebuilds. Back it up / wipe it per your retention policy — it can contain scope
 and findings (secrets are vaulted/redacted by Erebus, never stored raw).
 
+## Scope drop-folder
+
+`deploy/scopes/` on the host is mounted into the container at `/data/scopes`
+(`EREBUS_SCOPES`). Download a program's scope there — a HackerOne CSV/JSON export,
+or a plain host list as `.txt` — and load it in the console by name, no path needed:
+
+```
+scopes                                   # list what's in the folder
+scope import deriv                       # resolves deriv.csv / deriv.json / deriv.txt
+engagement new hackerone deriv deriv     # open a full engagement from it
+```
+
+Scope files are engagement data — they're gitignored, so the folder is tracked but
+its contents aren't.
+
 ## Pinning scope at boot
 
 Drop a scope file at `deploy/scope.txt`, then uncomment the `--scope=/data/scope.txt`
