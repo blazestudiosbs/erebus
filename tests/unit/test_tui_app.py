@@ -136,3 +136,30 @@ def test_companion_is_off_by_default_and_toggles(monkeypatch, tmp_path):
     assert off_calls == []                       # gated while off
     assert asked == ["what next?"]               # consulted once, only after toggling on
     assert [repr(w.error) for w in app.workers if getattr(w, "error", None)] == []
+
+
+def test_embedded_console_drives_shared_framework(tmp_path, monkeypatch):
+    monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
+    from textual.widgets import Log
+
+    from erebus.core.framework import Framework
+    fw = Framework()
+    app = ErebusApp(fw)
+
+    async def drive():
+        async with app.run_test() as pilot:
+            app._run_console("scope allow *.example.com")   # mutates the SHARED framework
+            await pilot.pause(0.3)
+            app._run_console("scope allow 203.0.113.0/24")  # same console instance → state kept
+            await pilot.pause(0.3)
+            app._run_console("scope show")                  # output captured into the log
+            await pilot.pause(0.3)
+            log_text = "\n".join(app.query_one("#console_log", Log).lines)
+            return log_text
+
+    log_text = asyncio.run(drive())
+    rules = fw.scope.show()
+    assert "*.example.com" in rules and "203.0.113.0/24" in rules   # both landed on one fw
+    assert "*.example.com" in log_text                              # scope show output shown
+    assert "\x1b[" not in log_text                                  # ANSI stripped
+    assert [repr(w.error) for w in app.workers if getattr(w, "error", None)] == []

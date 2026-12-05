@@ -4,6 +4,16 @@ All notable changes to Erebus. Format based on [Keep a Changelog](https://keepac
 this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
+### Added
+- **Console inside the TUI**: a new **Console tab** (`t`) is a full embedded `ereconsole` that
+  drives the *same* framework the cockpit shows — one process, one datastore. Run a command
+  there (`scope show`, `recon <domain> probe`, `use/set/run`, `engagement new …`) and every
+  other tab (Overview, Recon, Findings, Monitor…) updates live from it, in one window — no
+  second terminal, no shared-file juggling. One `EreConsole` instance is kept so `use`/`set`/
+  `run` state persists across commands; each command runs in a worker thread (long ones like
+  `recon` don't freeze the UI), output is captured and shown with ANSI stripped, and a command
+  that errors can't crash the TUI.
+
 ### Fixed
 - **`erebus tui` crashed with a raw `_curses` error on Windows without the `[tui]` extra**. The
   classic curses cockpit is the fallback when Textual isn't installed, but curses is absent on

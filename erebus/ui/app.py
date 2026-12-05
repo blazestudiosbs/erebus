@@ -1,7 +1,10 @@
 """Textual cockpit: a full-screen, tabbed live view of the engagement.
 
-Tabs — Overview, Recon, Findings, Monitor, Jobs, Scopes, Update, Companion — all read
-the live framework and refresh on a timer. Read-and-watch by default; the actions that do
+Tabs — Overview, Console, Recon, Findings, Monitor, Jobs, Scopes, Update, Companion. The
+**Console** tab is a full embedded `ereconsole` that drives the *same* framework (one
+shared datastore), so a command run there — `recon …`, `use/set/run`, `engagement new …`
+— updates every other tab live, in one window. The rest read the framework on a timer.
+Read-and-watch by default otherwise; the actions that do
 something confirm/report: `s` on a selected finding writes a HackerOne submission draft,
 and the Update tab applies a fast-forward self-update (in a worker, never on its own). The
 **Companion** tab is an advisory AI copilot, off by default and toggleable: when on it
@@ -61,6 +64,7 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         Binding("i", "import_scope", "Import scope"),
         Binding("u", "goto_update", "Update"),
         Binding("c", "goto_companion", "Companion"),
+        Binding("t", "goto_console", "Console"),
     ]
 
     def __init__(self, framework: Any) -> None:
@@ -69,6 +73,7 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         self._finding_ids: list[dict[str, Any]] = []
         self._scope_names: list[str] = []
         self._companion_on = False
+        self._console: Any = None
 
     def compose(self) -> ComposeResult:
         yield Static(id="statusbar")
@@ -78,6 +83,11 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
                     for key in ("hosts", "services", "critical", "high", "findings"):
                         yield Static(id=f"tile_{key}", classes="tile")
                 yield Static(id="ov_detail", classes="panel")
+            with TabPane("Console", id="tab_console"):
+                yield Log(id="console_log", highlight=False)
+                yield Input(placeholder="erebus console — run a command "
+                            "(scope show · recon <domain> probe · use <mod> · set · run · "
+                            "engagement new …), Enter to run", id="console_cmd")
             with TabPane("Recon", id="tab_recon"):
                 yield DataTable(id="recon_tbl")
             with TabPane("Findings", id="tab_findings"):
@@ -193,6 +203,48 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
 
     def action_goto_companion(self) -> None:
         self.query_one(TabbedContent).active = "tab_companion"
+
+    def action_goto_console(self) -> None:
+        self.query_one(TabbedContent).active = "tab_console"
+
+    # -- embedded console (drives the SAME framework; tabs update live) ------
+    def _get_console(self) -> Any:
+        """One EreConsole bound to this app's framework, so `use`/`set`/`run` state
+        persists across commands and everything mutates the shared datastore."""
+        if self._console is None:
+            from erebus.console import EreConsole
+            self._console = EreConsole(framework=self.fw, banner=False)
+        return self._console
+
+    def _run_console(self, line: str) -> None:
+        line = (line or "").strip()
+        log = self.query_one("#console_log", Log)
+        if not line:
+            return
+        self.query_one("#console_cmd", Input).value = ""
+        if line in ("exit", "quit", "q"):
+            log.write_line("(use 'q' to quit the whole TUI; the console stays open)")
+            return
+        log.write_line(f"erebus > {line}")
+        self._console_exec(line)
+
+    @work(thread=True, exclusive=True, group="console")
+    def _console_exec(self, line: str) -> None:
+        import contextlib
+        import io
+        import re
+        console = self._get_console()
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                console.onecmd(line)          # runs the command against the shared framework
+        except Exception as exc:  # noqa: BLE001 - never let a command crash the TUI
+            buf.write(f"\n[command error] {exc}")
+        text = re.sub(r"\x1b\[[0-9;]*m", "", buf.getvalue())   # strip ANSI colour codes
+        log = self.query_one("#console_log", Log)
+        for ln in text.splitlines() or [""]:
+            self.call_from_thread(log.write_line, ln)
+        self.call_from_thread(self.refresh_data)   # reflect any new hosts/findings at once
 
     # -- companion (advisory AI copilot, off by default, read-only) ---------
     def _companion_hint(self) -> str:
@@ -326,6 +378,8 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
             self._load_scope_path(event.value)
         elif event.input.id == "comp_input":
             self._ask_companion(event.value)
+        elif event.input.id == "console_cmd":
+            self._run_console(event.value)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "comp_suggest":
