@@ -163,3 +163,90 @@ def test_embedded_console_drives_shared_framework(tmp_path, monkeypatch):
     assert "*.example.com" in log_text                              # scope show output shown
     assert "\x1b[" not in log_text                                  # ANSI stripped
     assert [repr(w.error) for w in app.workers if getattr(w, "error", None)] == []
+
+
+def test_console_logs_and_notes_for_the_report(tmp_path, monkeypatch):
+    # every console command lands in the lossless transcript AND a report-ready note;
+    # a manual `note` files its own annotation (and isn't double-journalled).
+    monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
+    notes = tmp_path / "notes.md"
+    monkeypatch.setenv("EREBUS_NOTES", str(notes))
+
+    from erebus.core.framework import Framework
+    app = ErebusApp(Framework())
+
+    async def drive():
+        async with app.run_test() as pilot:
+            app._run_console("scope allow *.example.com")
+            await pilot.pause(0.3)
+            app._run_console("note found a juicy endpoint")
+            await pilot.pause(0.3)
+
+    asyncio.run(drive())
+    text = notes.read_text()
+    assert "`scope allow *.example.com` → ok" in text        # command auto-journalled
+    assert "NOTE: found a juicy endpoint" in text            # manual note filed
+    assert text.count("`note found a juicy endpoint`") == 0  # the note cmd not double-logged
+    # the full transcript exists under EREBUS_HOME/transcripts with the command output
+    tfiles = list((tmp_path / "transcripts").glob("tui-*.jsonl"))
+    assert tfiles, "a session transcript was written"
+    body = tfiles[0].read_text()
+    assert "scope allow *.example.com" in body
+    assert [repr(w.error) for w in app.workers if getattr(w, "error", None)] == []
+
+
+def test_tab_in_console_completes_instead_of_switching_tabs(tmp_path, monkeypatch):
+    monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
+    from textual.widgets import Input, TabbedContent
+
+    from erebus.core.framework import Framework
+    app = ErebusApp(Framework())
+
+    async def drive():
+        async with app.run_test() as pilot:
+            active_before = app.query_one(TabbedContent).active
+            cmd = app.query_one("#console_cmd", Input)
+            cmd.focus()
+            await pilot.pause()
+            cmd.value = "reco"
+            await pilot.press("tab")
+            await pilot.pause()
+            return active_before, app.query_one(TabbedContent).active, cmd.value
+
+    active_before, active_after, value = asyncio.run(drive())
+    assert value == "recon "                      # Tab completed the verb
+    assert active_after == active_before          # and did NOT change the open tab
+    assert [repr(w.error) for w in app.workers if getattr(w, "error", None)] == []
+
+
+def test_settings_theme_live_and_layout_persisted(tmp_path, monkeypatch):
+    monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
+    from textual.widgets import Select
+
+    from erebus.core.framework import Framework
+    from erebus.ui import app as appmod
+    app = ErebusApp(Framework())
+
+    async def drive():
+        async with app.run_test() as pilot:
+            assert app.theme == "tokyo-night"           # default applied on mount
+            app.query_one("#set_theme", Select).value = "nord"      # change scheme
+            await pilot.pause(0.1)
+            theme_now = app.theme
+            app.query_one("#set_layout", Select).value = "bottom"   # change layout
+            await pilot.pause(0.1)
+            return theme_now
+
+    theme_now = asyncio.run(drive())
+    assert theme_now == "nord"                          # theme switched live
+    cfg = appmod._load_cfg()
+    assert cfg["theme"] == "nord" and cfg["layout"] == "bottom"   # both persisted
+
+
+def test_layout_config_is_read_on_construct(tmp_path, monkeypatch):
+    monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
+    from erebus.ui import app as appmod
+    appmod._save_cfg({"theme": "gruvbox", "layout": "tab"})
+    from erebus.core.framework import Framework
+    app = ErebusApp(Framework())
+    assert app._layout == "tab" and app._theme_name == "gruvbox"
