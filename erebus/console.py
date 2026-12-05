@@ -703,15 +703,41 @@ class EreConsole(cmd.Cmd):
             print("usage: scope [show | allow <cidr> | deny <cidr> | load <file> "
                   "| import <h1-scope-file>]")
 
+    def do_scopes(self, arg: str) -> None:
+        """scopes | scopes dir
+        List scope files in the common drop-folder ($EREBUS_SCOPES, default
+        ~/.erebus/scopes) — download a program's HackerOne CSV/JSON there and load it
+        by name: `scope import <name>` or `engagement new <platform> <program> <name>`.
+        `scopes dir` prints the folder path (creating it)."""
+        from erebus.lib import scopes
+        parts = shlex.split(arg)
+        if parts and parts[0] == "dir":
+            print(col(str(scopes.ensure_dir()), "info"))
+            return
+        files = scopes.list_scopes()
+        print(col(f"  scope folder: {scopes.scopes_dir()}", "dim"))
+        if not files:
+            print(col("  (empty — drop a .csv/.json/.txt scope here, then "
+                      "`scope import <name>`)", "dim"))
+            return
+        for p in files:
+            kb = max(1, p.stat().st_size // 1024)
+            print(f"  {p.stem:24} {p.suffix.lstrip('.'):5} {kb:>4} KB")
+        print(col("  load one:  scope import <name>   |   "
+                  "engagement new <platform> <program> <name>", "dim"))
+
     def _scope_import(self, path: str) -> None:
         """Import a HackerOne scope file: add in-scope network targets, report skips."""
-        from pathlib import Path
-
-        from erebus.lib import h1scope
+        from erebus.lib import h1scope, scopes
+        resolved = scopes.resolve(path)
+        if resolved is None:
+            print(col(f"  no scope '{path}' (a path, or a file in `scopes`); "
+                      "see `scopes`", "error"))
+            return
         try:
-            text = Path(path).expanduser().read_text()
+            text = resolved.read_text()
         except OSError as exc:
-            print(col(f"  cannot read {path}: {exc}", "error"))
+            print(col(f"  cannot read {resolved}: {exc}", "error"))
             return
         parsed = h1scope.parse(text)
         for rule in parsed.rules:
@@ -751,13 +777,17 @@ class EreConsole(cmd.Cmd):
         print("usage: engagement new <platform> <program> <scope-file> | show | platforms")
 
     def _engagement_new(self, platform_key: str, program: str, scopefile: str) -> None:
-        from pathlib import Path
-
         from erebus.lib import engagement as eng
+        from erebus.lib import scopes
+        resolved = scopes.resolve(scopefile)
+        if resolved is None:
+            print(col(f"  no scope '{scopefile}' (a path, or a file in `scopes`); "
+                      "see `scopes`", "error"))
+            return
         try:
-            text = Path(scopefile).expanduser().read_text()
+            text = resolved.read_text()
         except OSError as exc:
-            print(col(f"  cannot read {scopefile}: {exc}", "error"))
+            print(col(f"  cannot read {resolved}: {exc}", "error"))
             return
         try:
             res = eng.setup(self.fw, platform_key, program, text)

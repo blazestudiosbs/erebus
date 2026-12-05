@@ -5,6 +5,14 @@ this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 ### Added
+- **Common scope drop-folder (`scopes` console command)**: download a program's scope into
+  one folder and load it by name instead of typing a path. The folder is `$EREBUS_SCOPES`
+  (default `~/.erebus/scopes`). `scopes` lists what's in it; `scope import <name>` and
+  `engagement new <platform> <program> <name>` now resolve a bare name against it (exact
+  filename, then `name.csv`/`.json`/`.txt`/`.scope`, then a case-insensitive stem match) while
+  still accepting a literal path. In the Docker deployment the host's `deploy/scopes/` is
+  mounted to `/data/scopes`, so you download on the host and it appears in the container. Scope
+  files are engagement data and are gitignored. Pure `lib/scopes.py`; stdlib only.
 - **Segregated Docker deployment (`deploy/`)**: run Erebus as its own container with a
   **two-network split** — a single pane of glass with real isolation. The token-gated REST+WS
   API (what command-center / a CLI drives) sits on an **internal** control-plane network with
