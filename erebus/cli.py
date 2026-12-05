@@ -263,37 +263,29 @@ def _tui(args: argparse.Namespace) -> int:
 
 
 def _update(args: argparse.Namespace) -> int:
-    """Pull the latest Erebus from git, then refresh deps and nuclei templates.
+    """Check for or apply a self-update (git ff-only + deps + nuclei templates).
 
     Erebus is an editable install, so pulled code is live immediately; the
-    dependency refresh only matters when pyproject changed. Uses the configured
-    git origin and the current Python/venv.
+    dependency refresh only matters when pyproject changed. `--check` only reports
+    whether the checkout is behind its remote, without changing anything.
     """
-    import shutil
-    import subprocess
-    import sys
-    from pathlib import Path
+    from .lib import updater
 
-    root = Path(__file__).resolve().parent.parent
-    if not (root / ".git").is_dir():
-        print(f"error: {root} is not a git checkout; `update` needs a git/editable install")
-        return 2
-    print(f"[update] git pull --ff-only  ({root})")
-    if subprocess.run(["git", "-C", str(root), "pull", "--ff-only"]).returncode != 0:  # noqa: S603,S607
-        print("[update] pull failed - local changes or not a fast-forward; "
-              "resolve in the repo and retry")
-        return 1
-    if not args.no_deps:
-        print("[update] refreshing dependencies: pip install -e .[all]")
-        subprocess.run([sys.executable, "-m", "pip", "install", "-e", ".[all]"],  # noqa: S603
-                       cwd=str(root))
-    if not args.no_templates and shutil.which("nuclei"):
-        print("[update] nuclei -update-templates")
-        subprocess.run(["nuclei", "-update-templates"])  # noqa: S603,S607
-    head = subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"],  # noqa: S603,S607
-                          capture_output=True, text=True).stdout.strip()
-    print(f"[update] done - now on {head}. "
-          "Restart `erebus console --serve` to load the changes.")
+    if getattr(args, "check", False):
+        st = updater.check()
+        if not st["is_git"]:
+            print(f"error: {st['error']}")
+            return 2
+        print(f"[update] {updater.summary_line(st)} (on {st['current']})")
+        for c in st["commits"]:
+            print(f"  {c['sha']}  {c['subject']}")
+        return 0
+
+    res = updater.run_update(no_deps=args.no_deps, no_templates=args.no_templates,
+                             on_log=lambda m: print(f"[update] {m}"))
+    if not res["ok"]:
+        print(f"error: {res['error']}")
+        return 1 if res["error"].startswith("pull failed") else 2
     return 0
 
 
@@ -522,6 +514,8 @@ def main() -> None:
 
     upd = sub.add_parser("update",
                          help="pull the latest Erebus from git and refresh deps/templates")
+    upd.add_argument("--check", action="store_true",
+                     help="only report whether the checkout is behind its remote (no changes)")
     upd.add_argument("--no-deps", action="store_true",
                      help="skip the dependency refresh (code-only update)")
     upd.add_argument("--no-templates", action="store_true",

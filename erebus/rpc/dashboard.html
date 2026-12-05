@@ -394,7 +394,7 @@
     <div class="loading" id="loading">loading 3D scene&hellip;</div>
     <div id="graph"></div>
     <div class="toggle"><button id="m-graph" class="on">graph</button><button id="m-tree">tree</button></div>
-    <div class="conn"><span class="dot off" id="rpcdot"></span><span class="lbl" id="rpclbl">offline &middot; sample data</span><button id="rpcbtn">reconnect</button></div>
+    <div class="conn"><span class="dot off" id="rpcdot"></span><span class="lbl" id="rpclbl">offline &middot; sample data</span><button id="rpcbtn">reconnect</button><button id="updbtn" style="display:none;margin-left:6px;border-color:#b48bff;color:#e6e1ff"></button></div>
     <div class="hint">drag &middot; scroll &middot; click</div>
     <div class="view-targets" id="targetsview" style="display:none">
       <div class="tgt-wrap">
@@ -2212,7 +2212,7 @@
 
   function tryLive(){ closing=false; killStreams();
     fetch('graph',{cache:'no-store'}).then(function(r){ if(!r.ok) throw 0; return r.json(); })
-      .then(function(doc){ setConn(true); applyLive(doc); openWS(); startHeartbeat(); })
+      .then(function(doc){ setConn(true); applyLive(doc); openWS(); startHeartbeat(); if(typeof updCheck==='function') updCheck(); })
       .catch(function(){ setConn(false); scheduleReconnect(); });
   }
   document.getElementById('rpcbtn').onclick=function(){ closing=true; clearTimeout(reconnTimer); wsFails=0; killStreams(); tryLive(); };
@@ -2221,6 +2221,28 @@
   document.addEventListener('visibilitychange',function(){ if(!document.hidden && !ws && !es && !closing){ wsFails=0; tryLive(); } });
   window.addEventListener('online',function(){ if(!closing){ wsFails=0; clearTimeout(reconnTimer); tryLive(); } });
   tryLive();
+
+  // ---- self-update (check on connect; apply with a confirm click) ------
+  var updArmed=false;
+  function updCheck(){ var b=document.getElementById('updbtn'); if(!b) return;
+    fetch('update',{headers:authH(),cache:'no-store'}).then(function(r){return r.json();})
+      .then(function(st){ if(st && st.update_available){ b.style.display='';
+          b.textContent='update ▸ '+st.behind+' behind'; b.title=(st.commits||[]).map(function(c){return c.sha+' '+c.subject;}).join('\n'); }
+        else { b.style.display='none'; } })
+      .catch(function(){ b.style.display='none'; }); }
+  (function(){ var b=document.getElementById('updbtn'); if(!b||b._wired) return; b._wired=true;
+    b.onclick=function(){
+      if(!hasTok()){ b.textContent='connect first'; return; }
+      if(!updArmed){ updArmed=true; b.textContent='click again to apply'; b.style.borderColor='#ffb454';
+        setTimeout(function(){ if(updArmed){ updArmed=false; updCheck(); b.style.borderColor='#b48bff'; } },4000); return; }
+      updArmed=false; b.textContent='updating…'; b.disabled=true;
+      apiPost('update',{}).then(function(res){
+        b.disabled=false;
+        if(!res.ok){ b.style.borderColor='#ff5f6d'; b.textContent='update failed'; b.title=(res.j&&res.j.detail)||('error '+res.status); return; }
+        b.style.borderColor='#56d98a'; b.textContent='updated — restart server';
+        b.title=((res.j&&res.j.log)||[]).join('\n'); });
+    };
+  })();
 
   // ---- interaction -----------------------------------------------------
   var dragging=false,px=0,py=0;
