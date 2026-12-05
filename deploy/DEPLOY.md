@@ -66,6 +66,56 @@ command-center is just another client of the same contract.
 If command-center runs on a **different host**, do not publish `8777` to the
 world — front it with your own mTLS / VPN / reverse proxy and keep the token.
 
+## Working from your laptop (Windows / macOS)
+
+Erebus lives on the server; you drive it from whatever machine you're on. State lives in
+the `erebus_data` volume (`/data`), so it survives disconnects and restarts — close your
+laptop, come back later, pick up where you left off. Three ways in:
+
+**1. Dashboard (browser — the single pane of glass).** The API/dashboard is *not* published
+to the internet (see Security posture), so reach it over a tunnel or VPN, never a public
+port. An SSH tunnel is the quickest — from your laptop:
+
+```bash
+ssh -N -L 8777:127.0.0.1:8777 you@server     # add -o ServerAliveInterval=30 to keep it up
+```
+
+If the API only listens on the `ctrl` network (the default), either run the tunnel from a
+host on that network, or temporarily publish it to loopback on the server (`ports: ["127.0.0.1:8777:8777"]`)
+and tunnel that. Then open `http://localhost:8777/` and authenticate with the bearer token.
+Tailscale/WireGuard work the same way without editing compose.
+
+**2. TUI / console over SSH.** The full cockpit (themes, embedded console, logging/notes,
+`verify`) is a terminal app — it runs great over SSH from Windows Terminal or the macOS
+Terminal:
+
+```bash
+ssh you@server
+docker exec -it erebus erebus tui            # or `erebus` for the plain console
+```
+
+**3. Start a recon, walk away, come back.** How you start it decides whether it survives
+*your* disconnect:
+
+- **Via the dashboard or API** → the job runs inside the always-on **server process**, so
+  it keeps going whether or not you're connected. Reconnect any time and the **Jobs** /
+  **Monitor** tabs (and the dashboard) show progress and results; everything is journalled
+  to the report. This is the robust path.
+- **Via an interactive `erebus tui` over SSH** → that process dies if your SSH session
+  drops. For long recon from the TUI, run it under **tmux** on the server so you can detach
+  and reattach:
+
+  ```bash
+  ssh you@server
+  tmux new -s erebus                         # start a persistent session
+  docker exec -it erebus erebus tui          # kick off recon, then detach: Ctrl-b then d
+  # ... later, from any machine ...
+  ssh you@server && tmux attach -t erebus     # right back where you left it
+  ```
+
+Either way the datastore, notes and transcript are shared (one `/data`), so a job you start
+on the dashboard shows up in the TUI and rolls into `op report` just the same.
+
 ## One container per engagement
 
 For hard separation between programs, run one Erebus service per engagement, each
