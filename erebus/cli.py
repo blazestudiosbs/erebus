@@ -262,13 +262,24 @@ def _tui(args: argparse.Namespace) -> int:
         try:
             from .ui.app import run as run_app
         except ModuleNotFoundError:
-            print("[tui] textual not installed — using the classic cockpit. "
+            print("[tui] textual not installed — trying the classic cockpit. "
                   'For the full cockpit: pip install -e ".[tui]"')
         else:
             run_app(fw)
             return 0
-    from .ui.tui import run
-    run(fw)
+    try:
+        from .ui.tui import run
+    except ImportError as exc:                      # curses is absent on Windows
+        print(f"[tui] the classic cockpit is unavailable ({exc}). "
+              'Install the full Textual cockpit instead: pip install -e ".[tui]" '
+              "(or, on Windows, add windows-curses for the classic one).")
+        return 2
+    try:
+        run(fw)
+    except ImportError as exc:                       # curses imported lazily inside run()
+        print(f"[tui] no terminal UI backend available ({exc}). "
+              'Install the full cockpit: pip install -e ".[tui]".')
+        return 2
     return 0
 
 

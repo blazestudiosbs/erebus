@@ -4,6 +4,13 @@ All notable changes to Erebus. Format based on [Keep a Changelog](https://keepac
 this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
+### Fixed
+- **`erebus tui` crashed with a raw `_curses` error on Windows without the `[tui]` extra**. The
+  classic curses cockpit is the fallback when Textual isn't installed, but curses is absent on
+  Windows, so the fallback blew up with a traceback. It now catches the missing backend and
+  prints clear guidance (`pip install -e ".[tui]"`, or `windows-curses` for the classic one) and
+  exits non-zero. (The real fix on Windows is to install the Textual cockpit — `.[tui]`/`.[all]`.)
+
 ### Added
 - **Companion tab in the TUI**: an advisory AI copilot you toggle on/off (`c` jumps to it), off
   by default. When on, it reads the live engagement state and suggests next steps / which Erebus
