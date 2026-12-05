@@ -254,11 +254,21 @@ def _fuzz(args: argparse.Namespace) -> int:
 
 
 def _tui(args: argparse.Namespace) -> int:
-    """Launch the live terminal cockpit over a datastore."""
+    """Launch the terminal cockpit: the Textual app when available, else curses."""
     from .core.framework import Framework
-    from .ui.tui import run
 
-    run(Framework(store_path=args.store))
+    fw = Framework(store_path=args.store)
+    if not getattr(args, "classic", False):
+        try:
+            from .ui.app import run as run_app
+        except ModuleNotFoundError:
+            print("[tui] textual not installed — using the classic cockpit. "
+                  'For the full cockpit: pip install -e ".[tui]"')
+        else:
+            run_app(fw)
+            return 0
+    from .ui.tui import run
+    run(fw)
     return 0
 
 
@@ -509,8 +519,10 @@ def main() -> None:
     fz.add_argument("extra", nargs="*", help="extra fuzzer flags (placed before -- target)")
 
     tui = sub.add_parser("tui",
-                         help="live terminal cockpit (targets/findings/sessions/jobs)")
+                         help="live terminal cockpit (Textual; falls back to curses)")
     tui.add_argument("--store", default=":memory:", help="framework datastore to view")
+    tui.add_argument("--classic", action="store_true",
+                     help="force the minimal stdlib-curses cockpit (no textual)")
 
     upd = sub.add_parser("update",
                          help="pull the latest Erebus from git and refresh deps/templates")

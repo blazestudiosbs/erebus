@@ -20,8 +20,9 @@ intel = ["requests"]
 connectors = ["keyring>=24"]
 report = ["fpdf2>=2.7"]
 creds = ["paramiko>=3"]  # optional ssh backend for auxiliary/creds/* and scanner/ssh_login
+tui = ["textual>=0.60"]  # full terminal cockpit (erebus tui); curses fallback needs nothing
 # everything needed to RUN Erebus (not the dev/test tooling)
-all = ["fastapi", "uvicorn[standard]", "keyring>=24", "fpdf2>=2.7", "requests"]
+all = ["fastapi", "uvicorn[standard]", "keyring>=24", "fpdf2>=2.7", "requests", "textual>=0.60"]
 
 [project.scripts]
 erebus = "erebus.cli:main"

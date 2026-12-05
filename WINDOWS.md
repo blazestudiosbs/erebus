@@ -62,6 +62,10 @@ Only a few **active** scanner modules shell out to external tools (`nmap`,
   ```
 
   The console runs fine without it; you just won't get history/completion.
+- **TUI:** `erebus tui` is the full Textual cockpit and runs natively on Windows
+  (Textual is cross-platform — it's in the `.[all]`/`.[tui]` install, no curses
+  needed). Only the `--classic` fallback cockpit uses curses, which on Windows
+  needs `pip install windows-curses`; you won't need it for the normal TUI.
 - **Workspace location:** Erebus stores its datastore, intel DB and notes under
   `C:\Users\<you>\.erebus` (override with the `EREBUS_*` environment variables).
 - **External tools (optional):** install `nmap` from <https://nmap.org/download>,
