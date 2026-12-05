@@ -47,14 +47,18 @@ class OptionSpec:
                 raise ValueError
             if k == "ip":
                 return str(ipaddress.ip_address(value))
-            if k == "cidr":                       # an IP, a CIDR, or a hostname target
-                s = str(value).strip()
-                try:
-                    ipaddress.ip_network(s, strict=False)  # ip / cidr
-                except ValueError:
-                    if not _HOSTNAME_RE.match(s):   # else a resolvable hostname
-                        raise
-                return s
+            if k == "cidr":    # one or more ip / cidr / hostname targets (comma/space-separated)
+                tokens = [t for t in re.split(r"[,\s]+", str(value).strip()) if t]
+                if not tokens:
+                    raise ValueError
+                for t in tokens:
+                    try:
+                        ipaddress.ip_network(t, strict=False)  # ip / cidr
+                    except ValueError:
+                        if not _HOSTNAME_RE.match(t):   # else a resolvable hostname
+                            raise
+                # normalise to a single space-separated list (nmap reads RHOSTS directly)
+                return " ".join(tokens)
             if k == "port":
                 p = int(value)
                 if not 0 < p < 65536:

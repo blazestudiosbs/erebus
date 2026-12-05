@@ -35,7 +35,8 @@ class OriginIntel(Auxiliary):
     attack = ["T1595.002", "T1590.002"]
     rank = Rank.NORMAL
     options = [
-        OptionSpec("RHOSTS", required=True, kind="cidr", desc="target host(s) / ip / cidr"),
+        OptionSpec("RHOSTS", required=True, kind="cidr",
+                   desc="target host(s) / ip / cidr, comma-separated"),
         OptionSpec("PORTS", default="443", kind="string", desc="https port(s) to test"),
         OptionSpec("THREADS", default=8, kind="int", desc="concurrent hosts"),
         OptionSpec("TIMEOUT", default=6.0, kind="float", desc="per-request timeout (s)"),

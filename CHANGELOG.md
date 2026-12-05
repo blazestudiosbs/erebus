@@ -45,6 +45,13 @@ this project uses [Semantic Versioning](https://semver.org).
   that errors can't crash the TUI.
 
 ### Fixed
+- **Multi-host `RHOSTS` (`set RHOSTS a.com,b.com,c.com`) now works** instead of failing with
+  `RHOSTS: invalid cidr`. The `cidr` option kind accepts a comma- and/or whitespace-separated
+  list, validating every element (one bad entry rejects the whole list) and normalising it to a
+  single space-separated value. `expand_hosts()` splits the list, expands any CIDRs, and flattens
+  + de-duplicates (first-seen order); `nmap` passes each host as its own argument. Crucially, the
+  scope gate now checks **every** host in the list independently, so an in-scope entry can't
+  smuggle an out-of-scope sibling past the gate. Single-host usage is unchanged.
 - **`erebus tui` crashed with a raw `_curses` error on Windows without the `[tui]` extra**. The
   classic curses cockpit is the fallback when Textual isn't installed, but curses is absent on
   Windows, so the fallback blew up with a traceback. It now catches the missing backend and

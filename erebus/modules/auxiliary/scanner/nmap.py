@@ -27,7 +27,7 @@ class NmapScan(Auxiliary):
     rank = Rank.NORMAL
     options = [
         OptionSpec("RHOSTS", required=True, kind="string",
-                   desc="target IP, CIDR or host (must be in scope)"),
+                   desc="target IP, CIDR or host(s), comma-separated (must be in scope)"),
         OptionSpec("PORTS", kind="string", default="",
                    desc="nmap -p value, e.g. 1-1024 or 22,80 (blank = nmap default)"),
         OptionSpec("ARGS", kind="string", default="-sV", desc="extra nmap arguments"),
@@ -42,7 +42,8 @@ class NmapScan(Auxiliary):
         if ports:
             argv += ["-p", ports]
         argv += shlex.split(str(self.opt("ARGS")))
-        argv.append(rhosts)
+        # RHOSTS may be a comma/space-separated list; nmap takes many host args
+        argv += [h for h in re.split(r"[,\s]+", rhosts) if h]
 
         self.info_("running (live): " + " ".join(argv))
         seen = {"host": ""}
