@@ -68,6 +68,7 @@ def test_dockerfile_runs_nonroot_and_exposes_api():
     assert "USER erebus" in df
     assert "EXPOSE 8777" in df
     assert "EREBUS_HOME=/data" in df
-    assert 'pip install' in df and '.[rpc,report,intel]' in df
+    assert 'pip install' in df and '.[rpc,report,intel,tui]' in df
+    assert 'tui' in df          # ships the Textual cockpit, not the curses fallback
     # non-root user created with an explicit high uid
     assert "useradd" in df and "10001" in df
