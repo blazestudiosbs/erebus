@@ -94,6 +94,11 @@ ssh you@server
 docker exec -it erebus erebus tui            # or `erebus` for the plain console
 ```
 
+The image ships the `tui` extra (Textual), so you get the full tabbed cockpit. If you ever
+see a bare four-pane curses screen instead, textual is missing from that image — rebuild
+with `docker compose up -d --build`, or for a running container `docker exec -u root erebus
+pip install textual` and relaunch.
+
 **3. Start a recon, walk away, come back.** How you start it decides whether it survives
 *your* disconnect:
 

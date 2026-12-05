@@ -27,12 +27,14 @@ RUN useradd --create-home --uid 10001 erebus \
 WORKDIR /app
 
 # Install dependencies first (better layer caching), then the package itself.
-# ".[rpc,report,intel]" = the API server + report rendering + CVE-intel fetch.
+# ".[rpc,report,intel,tui]" = the API server + report rendering + CVE-intel fetch +
+# the Textual cockpit. Without the `tui` extra, `erebus tui` silently falls back to
+# the bare curses UI (no console/logging/verify/themes), so ship textual in the image.
 # keyring (the connectors extra) is intentionally left out: a headless container
 # has no OS keychain — feed connector keys via the vault/env, not the keyring.
 COPY pyproject.toml README.md ./
 COPY erebus ./erebus
-RUN pip install --no-cache-dir -e ".[rpc,report,intel]"
+RUN pip install --no-cache-dir -e ".[rpc,report,intel,tui]"
 
 USER erebus
 VOLUME ["/data"]
