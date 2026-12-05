@@ -4,6 +4,13 @@ All notable changes to Erebus. Format based on [Keep a Changelog](https://keepac
 this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
+### Fixed
+- **TUI crashed on launch** (`erebus tui`): the update-status check ran on the app thread, so
+  its `call_from_thread` UI update raised "must run in a different thread from the app". The
+  update check/apply now run under `@work(thread=True)`, and `_apply_update` schedules the
+  follow-up check as its own worker instead of via `call_from_thread`, so the cockpit starts
+  cleanly and the Update tab works.
+
 ### Added
 - **Load a scope by path from the TUI Scopes tab**: a terminal can't accept an OS drag-and-drop,
   so the Scopes tab now has a path field — paste the full path to a `.csv`/`.json`/`.txt` scope
