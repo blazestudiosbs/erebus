@@ -1,11 +1,13 @@
 """Textual cockpit: a full-screen, tabbed live view of the engagement.
 
-Tabs — Overview, Recon, Findings, Monitor, Jobs, Scopes, Update — all read the live
-framework and refresh on a timer. Read-and-watch by default; the two actions that do
-something both confirm/report: `s` on a selected finding writes a HackerOne submission
-draft, and the Update tab applies a fast-forward self-update (in a worker, never on its
-own). The data each tab shows comes from the pure providers in ``ui/tui.py`` (unit-tested
-there); this module is the Textual shell around them.
+Tabs — Overview, Recon, Findings, Monitor, Jobs, Scopes, Update, Companion — all read
+the live framework and refresh on a timer. Read-and-watch by default; the actions that do
+something confirm/report: `s` on a selected finding writes a HackerOne submission draft,
+and the Update tab applies a fast-forward self-update (in a worker, never on its own). The
+**Companion** tab is an advisory AI copilot, off by default and toggleable: when on it
+reads the engagement state and suggests next steps, but never runs anything itself (it
+reuses the read-only ``copilot.Copilot``). The data each tab shows comes from the pure
+providers in ``ui/tui.py`` (unit-tested there); this module is the Textual shell.
 
 Needs the optional ``textual`` dependency (``pip install -e ".[tui]"``); the CLI falls
 back to the stdlib curses cockpit when it isn't installed.
@@ -25,7 +27,9 @@ from textual.widgets import (
     Footer,
     Input,
     Log,
+    Select,
     Static,
+    Switch,
     TabbedContent,
     TabPane,
 )
@@ -56,6 +60,7 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         Binding("s", "submission", "H1 draft"),
         Binding("i", "import_scope", "Import scope"),
         Binding("u", "goto_update", "Update"),
+        Binding("c", "goto_companion", "Companion"),
     ]
 
     def __init__(self, framework: Any) -> None:
@@ -63,6 +68,7 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         self.fw = framework
         self._finding_ids: list[dict[str, Any]] = []
         self._scope_names: list[str] = []
+        self._companion_on = False
 
     def compose(self) -> ComposeResult:
         yield Static(id="statusbar")
@@ -95,6 +101,18 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
                     yield Button("Update now", id="upd_apply", variant="primary", classes="act")
                     yield Button("Re-check", id="upd_check", classes="act")
                 yield Log(id="upd_log")
+            with TabPane("Companion", id="tab_companion"):
+                with Horizontal(id="comp_bar"):
+                    yield Static("Companion", id="comp_label")
+                    yield Switch(value=False, id="comp_switch")
+                    yield Select([("ollama", "ollama"), ("anthropic", "anthropic"),
+                                  ("openai", "openai")], value="ollama", allow_blank=False,
+                                 id="comp_provider")
+                    yield Button("Suggest next steps", id="comp_suggest", classes="act")
+                yield Static(id="comp_hint", classes="panel")
+                yield Input(placeholder="ask the companion about this engagement…",
+                            id="comp_input", disabled=True)
+                yield Log(id="comp_log")
         yield Footer()
 
     def on_mount(self) -> None:
@@ -102,6 +120,7 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         self.query_one("#find_tbl", DataTable).add_columns("sev", "host", "title")
         self.query_one("#jobs_tbl", DataTable).add_columns("job", "state")
         self.query_one("#scope_tbl", DataTable).add_columns("name", "type", "size")
+        self.query_one("#comp_hint", Static).update(self._companion_hint())
         self.refresh_data()
         self.set_interval(2.5, self.refresh_data)
         self._check_update()
@@ -171,6 +190,53 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
 
     def action_goto_update(self) -> None:
         self.query_one(TabbedContent).active = "tab_update"
+
+    def action_goto_companion(self) -> None:
+        self.query_one(TabbedContent).active = "tab_companion"
+
+    # -- companion (advisory AI copilot, off by default, read-only) ---------
+    def _companion_hint(self) -> str:
+        if self._companion_on:
+            return ("[green]Companion ON[/] — advisory only; it reads the engagement and "
+                    "suggests, it never runs anything. Ask below, or 'Suggest next steps'.")
+        return ("[dim]Companion is OFF.[/] Toggle it on to enable the advisory copilot "
+                "(needs an LLM: ollama by default, or anthropic/openai with a key in the "
+                "vault). It only reads engagement state and suggests — never acts.")
+
+    def on_switch_changed(self, event: Switch.Changed) -> None:
+        if event.switch.id == "comp_switch":
+            self._companion_on = event.value
+            self.query_one("#comp_input", Input).disabled = not event.value
+            self.query_one("#comp_hint", Static).update(self._companion_hint())
+
+    def _ask_companion(self, question: str) -> None:
+        if not self._companion_on:
+            self.query_one("#comp_log", Log).write_line("companion is off — toggle it on first")
+            return
+        q = (question or "").strip() or (
+            "Given the engagement state, what should I do next? Suggest concrete next steps "
+            "and which Erebus modules to run, by exact key. Be brief.")
+        self.query_one("#comp_input", Input).value = ""
+        log = self.query_one("#comp_log", Log)
+        log.write_line(f"you> {q}")
+        log.write_line("…thinking")
+        provider = str(self.query_one("#comp_provider", Select).value or "ollama")
+        self._run_companion(q, provider)
+
+    @work(thread=True, exclusive=True)
+    def _run_companion(self, question: str, provider: str) -> None:
+        log = self.query_one("#comp_log", Log)
+        try:
+            from erebus.connectors.llm import LLMConnector
+            from erebus.copilot import Copilot
+            conf = getattr(self.fw, "config", {})
+            conn = LLMConnector(self.fw.vault, provider=provider, timeout=120.0,
+                                offline=bool(conf.get("offline")), tor=bool(conf.get("tor")))
+            answer = Copilot(self.fw, conn).ask(question)
+        except Exception as exc:  # noqa: BLE001 - surface any backend error in the pane
+            self.call_from_thread(log.write_line, f"[red]companion error:[/] {exc}")
+            return
+        self.call_from_thread(log.write_line, f"erebus> {answer}")
 
     def action_submission(self) -> None:
         if self.query_one(TabbedContent).active != "tab_findings":
@@ -258,9 +324,13 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
     def on_input_submitted(self, event: Input.Submitted) -> None:
         if event.input.id == "scope_path":
             self._load_scope_path(event.value)
+        elif event.input.id == "comp_input":
+            self._ask_companion(event.value)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
-        if event.button.id == "scope_load":
+        if event.button.id == "comp_suggest":
+            self._ask_companion("")
+        elif event.button.id == "scope_load":
             self._load_scope_path(self.query_one("#scope_path", Input).value)
         elif event.button.id == "upd_check":
             self._check_update()
