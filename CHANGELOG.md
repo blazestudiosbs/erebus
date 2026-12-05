@@ -5,6 +5,18 @@ this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 ### Added
+- **Everything in the console is logged and noted for the report**: each command run in the
+  embedded TUI console is now auto-journalled two ways — a concise, timestamped bullet into the
+  engagement **notes** (``$EREBUS_NOTES`` / ``~/.erebus/notes.md``, the same file the operation
+  report reads, so activity shows up in the report's Notes section automatically), and the full
+  command + captured output into a lossless **session transcript** (JSONL under
+  ``$EREBUS_HOME/transcripts/``) for replay/audit. A new ``note <text>`` console command (works
+  in the CLI too) drops a manual annotation into the same report notes. The console header shows
+  a 📝 cue so it's clear logging is on.
+- **Tab completion in the TUI console**: pressing **Tab** in the console input now completes the
+  command verb, a module key (after ``use``/``search``/``info``/…), or an option name (after
+  ``set``/``unset``) — readline-style (fills a unique match, extends to the shared prefix, or
+  lists choices) — instead of moving focus/changing tabs.
 - **TUI themes, layouts and a Settings tab**: the cockpit now has one unified colour scheme
   driven by the active theme (all colours come from theme variables, so nothing is off-palette),
   and a **Settings** tab (`g`) to change it. Pick from 8 built-in colour schemes (tokyo-night

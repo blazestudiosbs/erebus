@@ -20,7 +20,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from textual import work
+from textual import events, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
@@ -112,6 +112,7 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         self._scope_names: list[str] = []
         self._companion_on = False
         self._console: Any = None
+        self._transcript: Any = None
         cfg = _load_cfg()
         self._theme_name: str = str(cfg.get("theme")) if cfg.get("theme") in _THEMES \
             else _DEFAULT_THEME
@@ -135,10 +136,11 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
 
     def _compose_console_panel(self, extra: str) -> ComposeResult:
         with Vertical(id="console_panel", classes=extra):
-            yield Static("Console", classes="panel")
+            yield Static("Console  [dim]— 📝 logging → notes.md · Tab completes · "
+                         "note <text>[/]", classes="panel")
             yield Log(id="console_log", highlight=False)
             yield Input(placeholder="erebus console — scope show · recon <domain> probe · "
-                        "use/set/run · engagement new …", id="console_cmd")
+                        "use/set/run · note <text> · Tab completes …", id="console_cmd")
 
     def _compose_tabs(self, console_tab: bool) -> ComposeResult:
         with TabbedContent(initial="tab_overview"):
@@ -149,9 +151,11 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
                 yield Static(id="ov_detail", classes="panel")
             if console_tab:
                 with TabPane("Console", id="tab_console"):
+                    yield Static("[dim]📝 logging → notes.md · Tab completes · note <text>[/]",
+                                 classes="panel")
                     yield Log(id="console_log", highlight=False)
-                    yield Input(placeholder="erebus console — run a command, Enter to run",
-                                id="console_cmd")
+                    yield Input(placeholder="erebus console — run a command, Enter to run; "
+                                "Tab completes; note <text> to annotate", id="console_cmd")
             with TabPane("Recon", id="tab_recon"):
                 yield DataTable(id="recon_tbl")
             with TabPane("Findings", id="tab_findings"):
@@ -211,6 +215,10 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         self.refresh_data()
         self.set_interval(2.5, self.refresh_data)
         self._check_update()
+
+    def on_unmount(self) -> None:
+        if self._transcript is not None:
+            self._transcript.close()
 
     # -- refresh ------------------------------------------------------------
     def refresh_data(self) -> None:
@@ -328,6 +336,13 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         log.write_line(f"erebus > {line}")
         self._console_exec(line)
 
+    def _get_transcript(self) -> Any:
+        """The per-session activity transcript (lazy; best-effort, never raises)."""
+        if self._transcript is None:
+            from erebus.reporting.transcript import Transcript
+            self._transcript = Transcript(kind="tui")
+        return self._transcript
+
     @work(thread=True, exclusive=True, group="console")
     def _console_exec(self, line: str) -> None:
         import contextlib
@@ -335,16 +350,46 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         import re
         console = self._get_console()
         buf = io.StringIO()
+        ok = True
         try:
             with contextlib.redirect_stdout(buf):
                 console.onecmd(line)          # runs the command against the shared framework
         except Exception as exc:  # noqa: BLE001 - never let a command crash the TUI
+            ok = False
             buf.write(f"\n[command error] {exc}")
         text = re.sub(r"\x1b\[[0-9;]*m", "", buf.getvalue())   # strip ANSI colour codes
+        # Log everything (full output) and take a concise report-ready note. The console's
+        # own `note <text>` already files its own richer note, so don't double-journal it.
+        self._get_transcript().record("cmd", line=line, ok=ok, output=text)
+        if not line.split() or line.split()[0] != "note":
+            from erebus.lib.engagement import append_note
+            n = len([ln for ln in text.splitlines() if ln.strip()])
+            mark = "ok" if ok else "error"
+            append_note(f"`{line}` → {mark}" + (f" ({n} line{'s' if n != 1 else ''})"
+                                                if n else ""))
         log = self.query_one("#console_log", Log)
         for ln in text.splitlines() or [""]:
             self.call_from_thread(log.write_line, ln)
         self.call_from_thread(self.refresh_data)   # reflect any new hosts/findings at once
+
+    def on_key(self, event: events.Key) -> None:
+        """Tab in the console input completes a command/module/option instead of moving
+        focus (Textual's default, which felt like it 'changed tabs')."""
+        if event.key != "tab":
+            return
+        focused = self.focused
+        if focused is None or getattr(focused, "id", None) != "console_cmd":
+            return
+        event.prevent_default()
+        event.stop()
+        inp = self.query_one("#console_cmd", Input)
+        from erebus.ui.complete import complete_console
+        new_text, options = complete_console(self._get_console(), inp.value)
+        if new_text != inp.value:
+            inp.value = new_text
+            inp.cursor_position = len(new_text)
+        elif options:
+            self.query_one("#console_log", Log).write_line("  ".join(options[:60]))
 
     # -- companion (advisory AI copilot, off by default, read-only) ---------
     def _companion_hint(self) -> str:

@@ -1272,6 +1272,18 @@ class EreConsole(cmd.Cmd):
             return
         print(col(answer.strip(), "info"))
 
+    def do_note(self, arg: str) -> None:
+        """note <text>  — add a timestamped note to the engagement notes (goes into the
+        report's Notes section). With no text, shows where notes are written."""
+        from .lib.engagement import append_note, notes_path
+        text = arg.strip()
+        if not text:
+            print(col(f"  notes file: {notes_path()}", "dim"))
+            print("  usage: note <text>")
+            return
+        wrote = append_note(f"NOTE: {text}")
+        print(col(f"[+] noted → {wrote or notes_path()}", "good"))
+
     def do_reload(self, arg: str) -> None:
         """reload  — re-scan the modules/ tree."""
         self.fw.loader.discover()

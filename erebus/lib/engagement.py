@@ -137,6 +137,35 @@ def notes_path() -> Path:
     return Path(env) if env else (Path.home() / ".erebus" / "notes.md")
 
 
+_SESSION_LOG_HEADER = "## Session log"
+
+
+def append_note(text: str, *, path: Path | None = None, stamp: bool = True) -> str:
+    """Append a line to the engagement notes file — the same file the report reads.
+
+    Used to auto-journal activity (every console command, with its result) and to
+    record manual annotations (the ``note`` command), so the operation report reflects
+    what actually happened. Creates the file and a ``## Session log`` heading on first
+    write. Returns the path written, or ``""`` on failure (never raises)."""
+    p = path or notes_path()
+    text = (text or "").rstrip("\n")
+    if not text:
+        return ""
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        existing = p.read_text(encoding="utf-8") if p.exists() else ""
+        prefix = ""
+        if _SESSION_LOG_HEADER not in existing:
+            prefix = ("\n" if existing and not existing.endswith("\n") else "") + \
+                     f"\n{_SESSION_LOG_HEADER}\n"
+        ts = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime()) + "  " if stamp else ""
+        with open(p, "a", encoding="utf-8") as fh:
+            fh.write(f"{prefix}- {ts}{text}\n")
+        return str(p)
+    except OSError:
+        return ""
+
+
 def setup(framework: Any, platform_key: str, program: str, scope_text: str,
           write_notes: bool = True) -> dict[str, Any]:
     """Configure an engagement: open a named operation, import the scope into the
