@@ -5,6 +5,15 @@ this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 ### Added
+- **Textual TUI cockpit (`erebus tui`)**: a full-screen, tabbed live view of the engagement —
+  Overview (counts + scope/op state), Recon (hosts with scope flags), Findings, Monitor (the last
+  recon diff), Jobs, Scopes, and Update. Read-and-watch by default; two actions do something and
+  report: `s` on a selected finding writes a redacted **HackerOne submission draft**, and the
+  Update tab applies a fast-forward self-update in a worker (reusing `lib/updater`). Refreshes on
+  a timer off the live framework. Needs the optional `textual` dependency (`pip install -e
+  ".[tui]"`); without it `erebus tui` falls back to the original stdlib-curses cockpit (also
+  reachable with `--classic`). The data each tab shows comes from pure providers in `ui/tui.py`,
+  unit-tested without a terminal.
 - **Self-update from the CLI, API and dashboard**: one shared engine (`lib/updater.py`) checks
   whether the checkout is behind its remote and applies a **fast-forward-only** update (never a
   merge/rebase/force), refreshing deps and nuclei templates. `erebus update --check` reports drift

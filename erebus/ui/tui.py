@@ -39,6 +39,66 @@ def render_jobs(framework: Any) -> list[str]:
     return rows or ["(idle)"]
 
 
+# --- pure data providers for the Textual cockpit ---------------------------
+# These return plain data (no curses, no Textual), so the app's content is unit-
+# testable without a terminal. The Textual shell in ui/app.py just renders them.
+
+def overview(framework: Any) -> dict[str, Any]:
+    """Headline counts + engagement/scope state for the Overview tab."""
+    store = framework.store
+    sev = dict.fromkeys(_SEVERITY_ORDER, 0)
+    for r in store.findings():
+        s = str(r["severity"] or "info").lower()
+        sev[s if s in sev else "info"] += 1
+    op = store.current_operation()
+    scope = framework.scope
+    return {
+        "op": (dict(op) if op is not None else None),
+        "gate_on": bool(getattr(scope, "enabled", False)),
+        "rules": len(scope.show()),
+        "hosts": len(store.hosts()),
+        "services": len(store.services()),
+        "findings": sum(sev.values()),
+        "severity": sev,
+        "sessions": len(store.sessions()),
+        "jobs": len(framework.jobs()),
+    }
+
+
+def finding_rows(framework: Any) -> list[dict[str, Any]]:
+    """Findings worst-first as dicts (host, severity, title, …) for a table."""
+    return sorted(
+        (dict(r) for r in framework.store.findings()),
+        key=lambda f: _SEVERITY_ORDER.get(str(f.get("severity") or "info").lower(), 5))
+
+
+def host_rows(framework: Any) -> list[dict[str, Any]]:
+    """Discovered hosts with their scope status (for the Recon tab)."""
+    classify = getattr(framework.scope, "classify", None)
+    out = []
+    for r in framework.store.hosts():
+        host = str(r["host"])
+        scope = str(classify(host)) if callable(classify) else ""
+        out.append({"host": host, "status": r["status"] or "", "scope": scope})
+    return out
+
+
+def monitor_delta(framework: Any) -> dict[str, Any]:
+    """The last recon-diff between the two most recent snapshots (for Monitor)."""
+    from erebus.lib import recondiff
+    store = framework.store
+    snaps = store.snapshots()
+    meta = [{"id": int(s["id"]), "label": str(s["label"] or "")} for s in snaps]
+    if len(snaps) < 2:
+        return {"snapshots": meta, "delta": None}
+    new = recondiff.from_json(str(store.get_snapshot(int(snaps[0]["id"]))["data"]))
+    old = recondiff.from_json(str(store.get_snapshot(int(snaps[1]["id"]))["data"]))
+    d = recondiff.diff(old, new)
+    return {"snapshots": meta, "delta": {
+        "summary": d.summary(), "new_hosts": d.new_hosts, "gone_hosts": d.gone_hosts,
+        "new_services": d.new_services, "changed": d.changed_services}}
+
+
 def panel(title: str, rows: list[str], w: int, h: int) -> list[str]:
     """A panel: a title bar then content, exactly ``h`` lines each ``w`` wide."""
     if h < 1 or w < 1:

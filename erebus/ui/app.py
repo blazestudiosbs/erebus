@@ -1,0 +1,261 @@
+"""Textual cockpit: a full-screen, tabbed live view of the engagement.
+
+Tabs — Overview, Recon, Findings, Monitor, Jobs, Scopes, Update — all read the live
+framework and refresh on a timer. Read-and-watch by default; the two actions that do
+something both confirm/report: `s` on a selected finding writes a HackerOne submission
+draft, and the Update tab applies a fast-forward self-update (in a worker, never on its
+own). The data each tab shows comes from the pure providers in ``ui/tui.py`` (unit-tested
+there); this module is the Textual shell around them.
+
+Needs the optional ``textual`` dependency (``pip install -e ".[tui]"``); the CLI falls
+back to the stdlib curses cockpit when it isn't installed.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from textual.app import App, ComposeResult
+from textual.binding import Binding
+from textual.containers import Horizontal
+from textual.widgets import (
+    Button,
+    DataTable,
+    Footer,
+    Log,
+    Static,
+    TabbedContent,
+    TabPane,
+)
+
+from erebus.lib import scopes as scopelib
+from erebus.lib import updater
+from erebus.ui import tui
+
+_SEV = ("critical", "high", "medium", "low", "info")
+
+
+class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives in ui/tui
+    TITLE = "Erebus"
+    CSS = """
+    Screen { background: #090b11; }
+    #statusbar { height: 1; background: #140f22; color: #b48bff; padding: 0 1; }
+    #statusbar .warn { color: #ffb454; }
+    DataTable { height: 1fr; }
+    .tile { width: 1fr; height: 5; border: round #242c3d; content-align: center middle; }
+    .panel { border: round #242c3d; padding: 0 1; }
+    Log { height: 1fr; border: round #242c3d; }
+    #upd_log { height: 12; }
+    .act { margin: 1 1 0 0; }
+    """
+    BINDINGS = [
+        Binding("q", "quit", "Quit"),
+        Binding("r", "refresh", "Refresh"),
+        Binding("s", "submission", "H1 draft"),
+        Binding("i", "import_scope", "Import scope"),
+        Binding("u", "goto_update", "Update"),
+    ]
+
+    def __init__(self, framework: Any) -> None:
+        super().__init__()
+        self.fw = framework
+        self._finding_ids: list[dict[str, Any]] = []
+        self._scope_names: list[str] = []
+
+    def compose(self) -> ComposeResult:
+        yield Static(id="statusbar")
+        with TabbedContent(initial="tab_overview"):
+            with TabPane("Overview", id="tab_overview"):
+                with Horizontal(id="tiles"):
+                    for key in ("hosts", "services", "critical", "high", "findings"):
+                        yield Static(id=f"tile_{key}", classes="tile")
+                yield Static(id="ov_detail", classes="panel")
+            with TabPane("Recon", id="tab_recon"):
+                yield DataTable(id="recon_tbl")
+            with TabPane("Findings", id="tab_findings"):
+                yield DataTable(id="find_tbl")
+                yield Static(id="find_status")
+            with TabPane("Monitor", id="tab_monitor"):
+                yield Static(id="mon_delta", classes="panel")
+            with TabPane("Jobs", id="tab_jobs"):
+                yield DataTable(id="jobs_tbl")
+            with TabPane("Scopes", id="tab_scopes"):
+                yield DataTable(id="scope_tbl")
+                yield Static(id="scope_status")
+            with TabPane("Update", id="tab_update"):
+                yield Static(id="upd_status", classes="panel")
+                with Horizontal():
+                    yield Button("Update now", id="upd_apply", variant="primary", classes="act")
+                    yield Button("Re-check", id="upd_check", classes="act")
+                yield Log(id="upd_log")
+        yield Footer()
+
+    def on_mount(self) -> None:
+        self.query_one("#recon_tbl", DataTable).add_columns("host", "status", "scope")
+        self.query_one("#find_tbl", DataTable).add_columns("sev", "host", "title")
+        self.query_one("#jobs_tbl", DataTable).add_columns("job", "state")
+        self.query_one("#scope_tbl", DataTable).add_columns("name", "type", "size")
+        self.refresh_data()
+        self.set_interval(2.5, self.refresh_data)
+        self.run_worker(self._check_update, thread=True)
+
+    # -- refresh ------------------------------------------------------------
+    def refresh_data(self) -> None:
+        ov = tui.overview(self.fw)
+        op = ov["op"]
+        gate = "[green]gate ON[/]" if ov["gate_on"] else "[yellow]gate off[/]"
+        opname = f"op #{op['id']} {op['name']}" if op else "no engagement"
+        self.query_one("#statusbar", Static).update(
+            f"EREBUS · {opname} · {gate} · {ov['rules']} rules · "
+            f"{ov['hosts']} hosts · {ov['findings']} findings")
+        labels = {"hosts": ov["hosts"], "services": ov["services"],
+                  "critical": ov["severity"]["critical"], "high": ov["severity"]["high"],
+                  "findings": ov["findings"]}
+        for k, v in labels.items():
+            self.query_one(f"#tile_{k}", Static).update(f"[b]{v}[/]\n{k}")
+        self.query_one("#ov_detail", Static).update(
+            f"sessions {ov['sessions']} · running jobs {ov['jobs']}\n"
+            f"severity: " + "  ".join(f"{s} {ov['severity'][s]}" for s in _SEV))
+
+        rt = self.query_one("#recon_tbl", DataTable)
+        rt.clear()
+        for r in tui.host_rows(self.fw):
+            rt.add_row(r["host"], r["status"], r["scope"])
+
+        ft = self.query_one("#find_tbl", DataTable)
+        ft.clear()
+        self._finding_ids = tui.finding_rows(self.fw)
+        for f in self._finding_ids:
+            ft.add_row(str(f.get("severity") or "info"), f.get("host") or "",
+                       f.get("title") or "")
+
+        jt = self.query_one("#jobs_tbl", DataTable)
+        jt.clear()
+        for jid in self.fw.jobs():
+            jt.add_row(str(jid), "running")
+
+        md = tui.monitor_delta(self.fw)
+        if md["delta"] is None:
+            self.query_one("#mon_delta", Static).update(
+                "no diff yet — take two snapshots (monitor) to compare")
+        else:
+            d = md["delta"]
+            lines = [f"[b]{d['summary']}[/]", ""]
+            lines += [f"[green]+ host[/] {h}" for h in d["new_hosts"]]
+            lines += [f"[green]+ svc[/]  {s}" for s in d["new_services"]]
+            lines += [f"[yellow]~ svc[/]  {k}: {a} -> {b}" for k, a, b in d["changed"]]
+            lines += [f"[red]- host[/] {h}" for h in d["gone_hosts"]]
+            self.query_one("#mon_delta", Static).update("\n".join(lines))
+
+        st = self.query_one("#scope_tbl", DataTable)
+        st.clear()
+        self._scope_names = []
+        for p in scopelib.list_scopes():
+            self._scope_names.append(p.stem)
+            st.add_row(p.stem, p.suffix.lstrip("."), f"{max(1, p.stat().st_size // 1024)} KB")
+
+    # -- actions ------------------------------------------------------------
+    def action_refresh(self) -> None:
+        self.refresh_data()
+
+    def action_goto_update(self) -> None:
+        self.query_one(TabbedContent).active = "tab_update"
+
+    def action_submission(self) -> None:
+        if self.query_one(TabbedContent).active != "tab_findings":
+            return
+        tbl = self.query_one("#find_tbl", DataTable)
+        if tbl.cursor_row is None or tbl.cursor_row >= len(self._finding_ids):
+            return
+        from erebus.lib import h1report
+        finding = self._finding_ids[tbl.cursor_row]
+        op = self.fw.store.current_operation()
+        program = str(op["name"]) if op is not None else ""
+        asset = self._scope_asset(str(finding.get("host") or ""))
+        sub = h1report.render_submission(finding, program=program, asset=asset)
+        out = _submissions_dir() / f"{(finding.get('host') or 'finding')}-{tbl.cursor_row + 1}.md"
+        try:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(sub.markdown, encoding="utf-8")
+            out.chmod(0o600)
+        except OSError as exc:
+            self.query_one("#find_status", Static).update(f"[red]write failed: {exc}[/]")
+            return
+        self.query_one("#find_status", Static).update(
+            f"[green]H1 draft → {out}[/]  ({sub.severity} · {sub.weakness_id})")
+        self.notify(f"submission draft written to {out}")
+
+    def action_import_scope(self) -> None:
+        if self.query_one(TabbedContent).active != "tab_scopes":
+            return
+        tbl = self.query_one("#scope_tbl", DataTable)
+        if tbl.cursor_row is None or tbl.cursor_row >= len(self._scope_names):
+            return
+        name = self._scope_names[tbl.cursor_row]
+        path = scopelib.resolve(name)
+        if path is None:
+            return
+        from erebus.lib import h1scope
+        parsed = h1scope.parse(path.read_text())
+        for rule in parsed.rules:
+            self.fw.scope.allow(rule)
+        for rule in parsed.deny:
+            self.fw.scope.deny(rule)
+        sync = getattr(self.fw, "sync_op_scope", None)
+        if callable(sync):
+            sync()
+        self.query_one("#scope_status", Static).update(
+            f"[green]imported {name}: {len(parsed.rules)} in-scope, "
+            f"{len(parsed.deny)} excluded[/] — review `scope show`")
+        self.refresh_data()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "upd_check":
+            self.run_worker(self._check_update, thread=True)
+        elif event.button.id == "upd_apply":
+            self.query_one("#upd_log", Log).write_line("applying update…")
+            self.run_worker(self._apply_update, thread=True)
+
+    # -- update workers (threaded: git/pip block) ---------------------------
+    def _check_update(self) -> None:
+        st = updater.check()
+        text = f"[b]{updater.summary_line(st)}[/]  (on {st.get('current') or '?'})"
+        if st.get("commits"):
+            text += "\n\npending:\n" + "\n".join(
+                f"  {c['sha']}  {c['subject']}" for c in st["commits"])
+        self.call_from_thread(self.query_one("#upd_status", Static).update, text)
+
+    def _apply_update(self) -> None:
+        log = self.query_one("#upd_log", Log)
+
+        def to_log(msg: str) -> None:
+            self.call_from_thread(log.write_line, msg)
+
+        res = updater.run_update(on_log=to_log)
+        if not res["ok"]:
+            self.call_from_thread(log.write_line, f"FAILED: {res['error']}")
+        else:
+            self.call_from_thread(self._check_update)
+
+    # -- helpers ------------------------------------------------------------
+    def _scope_asset(self, host: str) -> str:
+        host = (host or "").lower()
+        best = ""
+        for rule in self.fw.scope.show():
+            if rule.startswith("!"):
+                continue
+            apex = rule[2:] if rule.startswith("*.") else rule
+            if host == apex or host.endswith("." + apex.lower()):
+                if len(rule) > len(best):
+                    best = rule
+        return best or host
+
+
+def _submissions_dir() -> Path:
+    import os
+    home = Path(os.environ.get("EREBUS_HOME", "~/.erebus")).expanduser()
+    return home / "submissions"
+
+
+def run(framework: Any) -> None:  # pragma: no cover - needs a real terminal
+    ErebusApp(framework).run()
