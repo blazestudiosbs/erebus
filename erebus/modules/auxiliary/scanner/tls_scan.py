@@ -79,7 +79,8 @@ class TlsScan(Auxiliary):
     attack = ["T1595.002"]
     rank = Rank.NORMAL
     options = [
-        OptionSpec("RHOSTS", required=True, kind="cidr", desc="target ip / cidr / host"),
+        OptionSpec("RHOSTS", required=True, kind="cidr",
+                   desc="target ip / cidr / host(s), comma-separated"),
         OptionSpec("PORTS", default="443,8443", kind="string", desc="TLS ports"),
         OptionSpec("THREADS", default=50, kind="int", desc="concurrent probes"),
         OptionSpec("TIMEOUT", default=6.0, kind="float", desc="per-host timeout (s)"),

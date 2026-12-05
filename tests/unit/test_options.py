@@ -23,9 +23,29 @@ def test_cidr_accepts_ip_cidr_and_hostname():
 
 def test_cidr_still_rejects_garbage():
     c = OptionSpec("RHOSTS", kind="cidr")
-    for bad in ("", "has space", "a/b/c", "http://x.com", "bad*host", "x..y"):
+    for bad in ("", "   ", "a/b/c", "http://x.com", "bad*host", "x..y"):
         with pytest.raises(OptionError):
             c.validate(bad)
+
+
+def test_cidr_accepts_a_list_of_targets():
+    # the real engagement gap: paste a comma/space-separated list of auth hosts
+    c = OptionSpec("RHOSTS", kind="cidr")
+    # commas, with or without surrounding whitespace, normalise to a single space-separated list
+    assert c.validate("id.corporatetools.com,login.corporatetools.com") == \
+        "id.corporatetools.com login.corporatetools.com"
+    assert c.validate("  a.example.com ,  b.example.com ,c.example.com ") == \
+        "a.example.com b.example.com c.example.com"
+    # mixed ip / cidr / hostname in one list, whitespace-separated, all kept
+    assert c.validate("10.0.0.0/24 1.2.3.4 host.example.com") == \
+        "10.0.0.0/24 1.2.3.4 host.example.com"
+
+
+def test_cidr_rejects_a_list_if_any_element_is_garbage():
+    # one bad element poisons the whole list — no partial acceptance
+    c = OptionSpec("RHOSTS", kind="cidr")
+    with pytest.raises(OptionError):
+        c.validate("good.example.com, http://evil.com")
 
 
 def test_file_kind_expands_tilde_and_vars(monkeypatch):
