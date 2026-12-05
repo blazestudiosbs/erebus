@@ -55,9 +55,23 @@ def test_update_aborts_on_pull_failure(monkeypatch):
     assert not any("pip" in j for j in fake.joined())  # stopped before deps
 
 
-def test_update_rejects_non_git(monkeypatch, tmp_path):
+def test_update_rejects_non_git(monkeypatch):
+    from erebus.lib import updater
     fake = _FakeRun()
     monkeypatch.setattr(subprocess, "run", fake)
-    monkeypatch.setattr(cli, "__file__", str(tmp_path / "erebus" / "cli.py"))
+    monkeypatch.setattr(updater, "repo_root", lambda: None)   # not a git checkout
     assert cli._update(_ns()) == 2
     assert fake.calls == []  # never touched git
+
+
+def test_update_check_reports_without_changing(monkeypatch, capsys):
+    from erebus.lib import updater
+    monkeypatch.setattr(updater, "check", lambda fetch=True: {
+        "is_git": True, "current": "019755d", "upstream": "origin/main", "behind": 2,
+        "ahead": 0, "commits": [{"sha": "ece0286", "subject": "x"}],
+        "update_available": True, "error": ""})
+    called = []
+    monkeypatch.setattr(updater, "run_update", lambda **k: called.append(k))
+    assert cli._update(_ns(check=True)) == 0
+    assert "2 behind" in capsys.readouterr().out
+    assert called == []                                        # --check never updates

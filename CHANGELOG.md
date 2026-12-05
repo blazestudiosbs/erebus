@@ -5,6 +5,13 @@ this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 ### Added
+- **Self-update from the CLI, API and dashboard**: one shared engine (`lib/updater.py`) checks
+  whether the checkout is behind its remote and applies a **fast-forward-only** update (never a
+  merge/rebase/force), refreshing deps and nuclei templates. `erebus update --check` reports drift
+  without changing anything; `erebus update` applies it (as before, now via the shared engine).
+  The RPC server gains `GET /update` (status) and token-gated `POST /update` (apply), and the
+  dashboard shows an **"update ▸ N behind"** button in the header that applies on a confirm click
+  and reports the log. It never updates on its own. (The TUI's Update panel will reuse this.)
 - **Upload scopes to the server over the API/dashboard**: push a scope file to the box Erebus
   runs on without shell access to it. `GET /scopes` lists the drop-folder; token-gated
   `POST /scopes` ({name, content}) writes a file into it (basename-only, extension-whitelisted,

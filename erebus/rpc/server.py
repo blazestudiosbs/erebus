@@ -159,6 +159,26 @@ def create_app(framework: Any, token: str | None = None,
         return Response(content=data, media_type="image/png",
                         headers={"Cache-Control": "max-age=86400"})
 
+    @app.get("/update")
+    async def update_check() -> dict[str, Any]:
+        """Report whether this checkout is behind its remote (no changes made)."""
+        from ..lib import updater
+        st = updater.check()
+        st["summary"] = updater.summary_line(st)
+        return st
+
+    @app.post("/update", dependencies=[Depends(require_token)])
+    async def update_run(payload: Dict[str, Any]) -> dict[str, Any]:  # noqa: UP006
+        """Apply a self-update (ff-only pull + optional deps/templates). Token-gated.
+        Changes take effect after the server is restarted."""
+        from ..lib import updater
+        res = updater.run_update(no_deps=bool(payload.get("no_deps")),
+                                 no_templates=bool(payload.get("no_templates")))
+        if not res["ok"]:
+            raise HTTPException(status_code=409, detail=res["error"])
+        res["restart_required"] = True
+        return res
+
     @app.get("/health")
     async def health() -> dict[str, Any]:
         return {
