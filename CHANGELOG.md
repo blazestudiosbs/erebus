@@ -5,6 +5,13 @@ this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 ### Added
+- **`deploy/erebus` launcher**: a host-side wrapper so you never have to remember the
+  `docker exec` incantation — `erebus` opens the cockpit (auto-starting the container),
+  `erebus console` the CLI, plus `up` / `rebuild` / `logs` / `stop` / `dash` / `exec` and
+  `help`. Symlink it onto your `PATH` (`sudo ln -sf "$PWD/deploy/erebus" /usr/local/bin/erebus`).
+  It passes `COLORTERM=truecolor` so the theme renders 24-bit over tmux/SSH, and never runs
+  `docker compose down -v`, so the `/data` volume is never wiped by it. The compose file now
+  sets `COLORTERM=truecolor` too, so the cockpit's colours are correct out of the box.
 - **House "erebus" TUI theme, now the default**: the cockpit ships the web dashboard
   mockup's colour scheme — a soft-violet accent (`#c9a3ff`) on near-black (`#05070d`)
   with pale-lavender text — so the Textual cockpit and the web dashboard look like one

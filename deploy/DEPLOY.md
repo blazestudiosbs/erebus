@@ -72,6 +72,29 @@ Erebus lives on the server; you drive it from whatever machine you're on. State 
 the `erebus_data` volume (`/data`), so it survives disconnects and restarts — close your
 laptop, come back later, pick up where you left off. Three ways in:
 
+**Shortcut — the `erebus` launcher.** So you never have to remember the `docker exec`
+line, the repo ships a host-side wrapper at `deploy/erebus`. Install it once on the server
+(symlink it onto your `PATH`):
+
+```bash
+sudo ln -sf "$PWD/deploy/erebus" /usr/local/bin/erebus    # from the repo root
+```
+
+Then, from anywhere on the server (including inside tmux):
+
+```bash
+erebus            # open the cockpit (auto-starts the container, true-colour)
+erebus console    # the plain command-line console instead
+erebus dash       # prints the dashboard SSH-tunnel command
+erebus rebuild    # rebuild the image from this checkout, then recreate
+erebus help       # all subcommands
+```
+
+It passes `COLORTERM=truecolor` so the theme renders 24-bit over tmux/SSH, and it never
+runs `docker compose down -v`, so your `/data` volume is never wiped by it. No `PATH`
+access? Add an alias instead: `echo "alias erebus='$PWD/deploy/erebus'" >> ~/.bashrc`.
+The commands below show the raw `docker exec` form; `erebus` is the shorthand for it.
+
 **1. Dashboard (browser — the single pane of glass).** The API/dashboard is *not* published
 to the internet (see Security posture), so reach it over a tunnel or VPN, never a public
 port. An SSH tunnel is the quickest — from your laptop:

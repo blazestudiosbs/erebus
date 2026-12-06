@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+#
+# Erebus launcher — a thin host-side wrapper around the dockerised node, so you
+# never have to remember the `docker exec` incantation. Install it once (see
+# deploy/DEPLOY.md) and then just type:
+#
+#   erebus            open the Textual cockpit (auto-starts the container)
+#   erebus console    open the plain command-line console instead
+#   erebus up         (re)create the container from docker-compose.yml
+#   erebus rebuild    rebuild the image from the current checkout, then up
+#   erebus logs       follow the container logs
+#   erebus stop       stop the container (data is preserved)
+#   erebus dash       print the SSH-tunnel command for the web dashboard
+#   erebus exec …     run any command inside the container
+#
+# It passes COLORTERM=truecolor so the cockpit's colours render 24-bit through
+# tmux/SSH (the compose file sets this too; the flag here covers an older
+# container that predates it). It NEVER runs `docker compose down -v`, so your
+# /data volume (scope, findings, notes) is never wiped by this script.
+set -euo pipefail
+
+CONTAINER="${EREBUS_CONTAINER:-erebus}"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+COMPOSE_FILE="$HERE/docker-compose.yml"
+
+_compose() { docker compose -f "$COMPOSE_FILE" "$@"; }
+
+_running() { docker ps --format '{{.Names}}' | grep -qx "$CONTAINER"; }
+
+_ensure_up() {
+  if ! _running; then
+    # start the existing container if it's merely stopped, else create it
+    docker start "$CONTAINER" >/dev/null 2>&1 || _compose up -d
+  fi
+}
+
+_in() { docker exec -it -e COLORTERM=truecolor "$CONTAINER" "$@"; }
+
+case "${1:-tui}" in
+  tui|"")        _ensure_up; exec docker exec -it -e COLORTERM=truecolor "$CONTAINER" erebus tui ;;
+  console|cli)   shift; _ensure_up; exec _in erebus console "$@" ;;
+  up)            _compose up -d ;;
+  rebuild)       _compose build && _compose up -d ;;
+  logs)          _compose logs -f --tail=100 ;;
+  stop)          docker stop "$CONTAINER" ;;            # data volume preserved
+  exec)          shift; _ensure_up; exec _in "$@" ;;
+  dash)
+    echo "Tunnel the dashboard to your laptop, then open http://localhost:8777 :"
+    echo "    ssh -N -L 8777:localhost:8777 <user>@<this-host>"
+    ;;
+  -h|--help|help)
+    # print the header comment block (lines after the shebang, up to the first
+    # non-comment line), stripping the leading "# "
+    awk 'NR>2 {if (!/^#/) exit; sub(/^# ?/, ""); print}' "${BASH_SOURCE[0]:-$0}"
+    ;;
+  *)
+    echo "erebus: unknown command '$1' (try: erebus help)" >&2
+    exit 2
+    ;;
+esac

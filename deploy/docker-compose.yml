@@ -26,6 +26,9 @@ services:
     restart: unless-stopped
     environment:
       EREBUS_HOME: /data
+      # True-colour for the Textual cockpit opened via `docker exec ... erebus tui`
+      # (exec'd processes inherit this), so the theme renders 24-bit, not 256-colour.
+      COLORTERM: truecolor
       # Common scope drop-folder. Download a program's HackerOne CSV/JSON into the
       # host's deploy/scopes/ (mounted below) and load it by name in the console:
       #   scopes ; scope import <name> ; engagement new hackerone <program> <name>
