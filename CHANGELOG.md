@@ -9,10 +9,11 @@ this project uses [Semantic Versioning](https://semver.org).
   recorded in the store (module, target, redacted options, status, start/end, ATT&CK ids)
   and survives restarts — but the TUI Jobs tab only rendered the live in-process threads,
   so it looked empty the moment a job finished. It now reads the store for the active
-  engagement, newest-first, with columns **job · module · target · status · started · dur**
+  engagement, newest-first, with columns **job · status · module · target · started · dur**
   and colour-coded status (running/done/error/interrupted/queued); jobs still running in
-  this process are shown live. Reopen the cockpit after a disconnect and your prior runs
-  are right there. New `jobs` **console command** lists the same history from the CLI.
+  this process are shown live, and a long multi-host target is truncated so the status
+  column stays on screen. Reopen the cockpit after a disconnect and your prior runs are
+  right there. New `jobs` **console command** lists the same history from the CLI.
 - **`deploy/erebus` launcher**: a host-side wrapper so you never have to remember the
   `docker exec` incantation — `erebus` opens the cockpit (auto-starting the container),
   `erebus console` the CLI, plus `up` / `rebuild` / `logs` / `stop` / `dash` / `exec` and
