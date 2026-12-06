@@ -542,28 +542,6 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         inp.value = remainder
         inp.cursor_position = len(remainder)
 
-    def _get_transcript(self) -> Any:
-        """The per-session activity transcript (lazy; best-effort, never raises)."""
-        if self._transcript is None:
-            from erebus.reporting.transcript import Transcript
-            self._transcript = Transcript(kind="tui")
-        return self._transcript
-
-    def handle_console_paste(self, existing: str, text: str) -> None:
-        """Run a multi-line paste as a block of commands (scheduled by ``ConsoleInput``).
-
-        ``existing`` is the box content from *before* the paste; we split it together with
-        the pasted text, enqueue every complete line, and overwrite the box with just the
-        trailing partial line — exactly like pasting into a shell. Overwriting also undoes
-        the base Input's first-line insert that ran before this callback.
-        """
-        complete, remainder = tui.split_paste(existing, text)
-        for ln in complete:
-            self._enqueue_console(ln)
-        inp = self.query_one("#console_cmd", Input)
-        inp.value = remainder
-        inp.cursor_position = len(remainder)
-
     def on_key(self, event: events.Key) -> None:
         """Tab in the console input completes a command/module/option instead of moving
         focus (Textual's default, which felt like it 'changed tabs')."""
