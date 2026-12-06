@@ -83,6 +83,55 @@ def host_rows(framework: Any) -> list[dict[str, Any]]:
     return out
 
 
+def _job_ts(epoch: Any) -> str:
+    """Epoch seconds -> a short 'MM-DD HH:MM' local stamp (blank if unset)."""
+    if not epoch:
+        return ""
+    import time
+    try:
+        return time.strftime("%m-%d %H:%M", time.localtime(float(epoch)))
+    except (TypeError, ValueError, OSError):
+        return ""
+
+
+def job_rows(framework: Any, limit: int = 200) -> list[dict[str, Any]]:
+    """Persisted job history for the active engagement, most-recent-first.
+
+    Reads the *store* (the jobs table on /data), not the live thread list, so
+    completed / failed / interrupted jobs survive restarts and show here — the
+    tab is a history, not just what happens to be running right now. Scoped to
+    the current op when one is active (matching the report), else shows all.
+    Jobs still running in this process are relabelled 'running' live.
+    """
+    store = framework.store
+    op_id = getattr(store, "current_op_id", None)
+    live = set(framework.jobs())                     # ids running in THIS process
+    out: list[dict[str, Any]] = []
+    for r in store.jobs():                            # already ORDER BY id DESC
+        if op_id is not None and r["op_id"] != op_id:
+            continue
+        jid = r["id"]
+        status = "running" if jid in live else (str(r["status"] or "") or "?")
+        started, ended = r["started"], r["ended"]
+        if started and ended:
+            dur = f"{max(0.0, float(ended) - float(started)):.0f}s"
+        elif status == "running":
+            dur = "…"
+        else:
+            dur = ""
+        out.append({
+            "id": jid,
+            "module": str(r["key"] or r["module"] or ""),
+            "target": str(r["target"] or ""),
+            "status": status,
+            "started": _job_ts(started),
+            "dur": dur,
+        })
+        if len(out) >= limit:
+            break
+    return out
+
+
 def monitor_delta(framework: Any) -> dict[str, Any]:
     """The last recon-diff between the two most recent snapshots (for Monitor)."""
     from erebus.lib import recondiff

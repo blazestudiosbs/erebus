@@ -641,3 +641,24 @@ def test_no_current_op_leaves_gate_empty(tmp_path):
     fw2 = Framework(store_path=str(tmp_path / "empty.db"))
     with pytest.raises(ScopeError):
         fw2.scope.check(["anything.com"])
+
+
+def test_console_jobs_lists_persisted_history(capsys):
+    con = _console()
+    con.do_op("new e")
+    capsys.readouterr()
+    jid = con.fw.store.add_job("portscan", key="auxiliary/scanner/portscan",
+                               target="a.example.com")
+    con.fw.store.set_job_status(jid, "done")
+    con.do_jobs("")
+    out = capsys.readouterr().out
+    assert str(jid) in out and "auxiliary/scanner/portscan" in out
+    assert "a.example.com" in out and "done" in out
+
+
+def test_console_jobs_empty_message(capsys):
+    con = _console()
+    con.do_op("new e")
+    capsys.readouterr()
+    con.do_jobs("")
+    assert "no jobs yet" in capsys.readouterr().out

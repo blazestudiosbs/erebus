@@ -850,6 +850,21 @@ class EreConsole(cmd.Cmd):
         for r in self.fw.store.findings():
             print(f"  {r['host']:18} {r['severity']:8} {r['title']}")
 
+    def do_jobs(self, arg: str) -> None:
+        """jobs  — this engagement's job history, newest first (from the store,
+        so completed/failed/interrupted runs show too, not just what's running)."""
+        from .ui import tui
+        rows = tui.job_rows(self.fw)
+        if not rows:
+            print(col("  (no jobs yet)", "dim"))
+            return
+        key = {"running": "info", "done": "good", "error": "error",
+               "interrupted": "warn", "queued": "dim"}
+        for r in rows:
+            status = col(f"{r['status']:11}", key.get(r["status"], "dim"))
+            print(f"  {r['id']:<4} {status} {r['module']:28} {r['target']:24} "
+                  f"{r['started']:12} {r['dur']}")
+
     def _scope_asset_for(self, host: str) -> str:
         """The in-scope rule that covers ``host`` (so an H1 report names the listed
         asset, not just the sub-host); falls back to the host itself."""

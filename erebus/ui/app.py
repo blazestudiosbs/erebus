@@ -44,6 +44,12 @@ from erebus.ui import tui
 
 _SEV = ("critical", "high", "medium", "low", "info")
 
+# Jobs tab: colour-code the persisted job status (theme-agnostic base colours).
+_JOB_STATUS_COLOUR = {
+    "running": "cyan", "done": "green", "error": "red",
+    "interrupted": "yellow", "queued": "blue",
+}
+
 # The house colour scheme — a violet accent on near-black, lifted straight from the
 # web dashboard mockup (erebus/rpc/dashboard.html) so the cockpit and the dashboard
 # look like one product. Registered at mount and offered first in Settings.
@@ -234,7 +240,7 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         self.theme = self._theme_name
         for tid, cols in (("#recon_tbl", ("host", "status", "scope")),
                           ("#find_tbl", ("sev", "host", "title")),
-                          ("#jobs_tbl", ("job", "state")),
+                          ("#jobs_tbl", ("job", "module", "target", "status", "started", "dur")),
                           ("#scope_tbl", ("name", "type", "size"))):
             tbl = self.query_one(tid, DataTable)
             if not tbl.columns:
@@ -280,8 +286,11 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
 
         jt = self.query_one("#jobs_tbl", DataTable)
         jt.clear()
-        for jid in self.fw.jobs():
-            jt.add_row(str(jid), "running")
+        for j in tui.job_rows(self.fw):
+            status = str(j["status"])
+            colour = _JOB_STATUS_COLOUR.get(status, "white")
+            jt.add_row(str(j["id"]), j["module"], j["target"],
+                       f"[{colour}]{status}[/]", j["started"], j["dur"])
 
         md = tui.monitor_delta(self.fw)
         if md["delta"] is None:
