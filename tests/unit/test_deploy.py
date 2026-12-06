@@ -63,7 +63,24 @@ def test_env_example_has_no_real_token():
     assert "EREBUS_RPC_TOKEN=" in example and "change-me" in example
 
 
-def test_dockerfile_runs_nonroot_and_exposes_api():
+def test_compose_sets_truecolor_for_the_cockpit():
+    # the Textual cockpit opened via `docker exec` inherits the container env, so
+    # COLORTERM=truecolor here makes the theme render 24-bit, not washed-out 256-colour.
+    svc = _compose()["services"]["erebus"]
+    assert svc["environment"].get("COLORTERM") == "truecolor"
+
+
+def test_launcher_script_present_safe_and_executable():
+    launcher = DEPLOY / "erebus"
+    assert launcher.is_file(), "deploy/erebus launcher must exist"
+    import os
+    assert os.access(launcher, os.X_OK), "deploy/erebus must be executable"
+    body = launcher.read_text(encoding="utf-8")
+    assert body.startswith("#!"), "must have a shebang"
+    assert "erebus tui" in body and "COLORTERM=truecolor" in body
+    # it must never wipe the data volume — check the code, not the comments
+    code = "\n".join(ln for ln in body.splitlines() if not ln.lstrip().startswith("#"))
+    assert "down -v" not in code and "down --volumes" not in code
     df = (DEPLOY / "Dockerfile").read_text(encoding="utf-8")
     assert "USER erebus" in df
     assert "EXPOSE 8777" in df
