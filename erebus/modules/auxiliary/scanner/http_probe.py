@@ -31,9 +31,10 @@ def _scheme_for(port: int, override: str) -> str:
 
 
 def _one(host: str, port: int, scheme: str, path: str, timeout: float,
-         dial: Dial | None = None):
+         dial: Dial | None = None, max_bytes: int = 8192):
     """One GET. When ``dial`` is given, the raw socket comes from it (pivot-aware)
-    instead of http.client dialing directly; for https it is wrapped in TLS here."""
+    instead of http.client dialing directly; for https it is wrapped in TLS here.
+    ``max_bytes`` caps how much of the body is read (default 8 KiB)."""
     conn: http.client.HTTPConnection
     if scheme == "https":
         ctx = ssl._create_unverified_context()   # recon: accept self-signed lab certs
@@ -47,7 +48,7 @@ def _one(host: str, port: int, scheme: str, path: str, timeout: float,
     try:
         conn.request("GET", path or "/", headers={"User-Agent": "erebus-http_probe/1"})
         resp = conn.getresponse()
-        body = resp.read(8192)
+        body = resp.read(max_bytes)
         return resp.status, dict(resp.getheaders()), body
     finally:
         conn.close()

@@ -17,6 +17,14 @@ this project uses [Semantic Versioning](https://semver.org).
   in the box — like pasting into a shell — instead of the single-line input keeping only the
   first line and garbling the rest. Pasted commands run through a serial queue so they can't
   race or cancel each other.
+- **`scanner/http_get` — capture a response body, not just its status.** `http_probe`
+  fingerprints the root and `web_content` tells you *which* paths exist, but neither
+  shows you what a path actually returns. `http_get` does one GET of a single `PATH`,
+  decodes the body (honouring the `Content-Type` charset), prints the first ~40 lines
+  inline so you can read an OIDC discovery doc / `/health` payload / error page in-tool
+  instead of opening a browser, and stores the full body (capped at `MAXBYTES`, hard
+  limit 64 KiB) as evidence with a finding pointing at it. Read-only, pivot-aware, and
+  scope-gated like every scan; no redirect-following into new hosts.
 - **Jobs tab now shows persisted history, not just what's running.** Every module run is
   recorded in the store (module, target, redacted options, status, start/end, ATT&CK ids)
   and survives restarts — but the TUI Jobs tab only rendered the live in-process threads,
