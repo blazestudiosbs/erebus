@@ -16,6 +16,7 @@ is open, exactly as a TCP connect scan has always defined it.
 from __future__ import annotations
 
 import ipaddress
+import re
 import socket
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -39,13 +40,29 @@ def parse_ports(spec: str) -> list[int]:
 
 
 def expand_hosts(spec: str) -> list[str]:
-    try:
-        net = ipaddress.ip_network(spec, strict=False)
-    except ValueError:
-        return [spec]  # hostname
-    if net.num_addresses == 1:
-        return [str(net.network_address)]
-    return [str(h) for h in net.hosts()]
+    """Expand an RHOSTS spec into a flat, de-duplicated host list.
+
+    Accepts one target or several, separated by commas and/or whitespace; each
+    part may be an IP, a CIDR (expanded to its hosts) or a hostname (kept as-is).
+    Order is preserved and duplicates are dropped.
+    """
+    out: list[str] = []
+    seen: set[str] = set()
+    for part in re.split(r"[,\s]+", spec.strip()):
+        if not part:
+            continue
+        try:
+            net = ipaddress.ip_network(part, strict=False)
+        except ValueError:
+            hosts = [part]  # hostname
+        else:
+            hosts = ([str(net.network_address)] if net.num_addresses == 1
+                     else [str(h) for h in net.hosts()])
+        for h in hosts:
+            if h not in seen:
+                seen.add(h)
+                out.append(h)
+    return out
 
 
 class PortScan(Auxiliary):
@@ -56,7 +73,8 @@ class PortScan(Auxiliary):
     attack = ["T1046"]
     rank = Rank.NORMAL
     options = [
-        OptionSpec("RHOSTS", required=True, kind="cidr", desc="target ip / cidr / host"),
+        OptionSpec("RHOSTS", required=True, kind="cidr",
+                   desc="target ip / cidr / host(s), comma-separated"),
         OptionSpec("PORTS", default="1-1024", kind="string", desc="e.g. 22,80,443 or 1-1024"),
         OptionSpec("THREADS", default=100, kind="int", desc="concurrent connections"),
         OptionSpec("TIMEOUT", default=1.0, kind="float", desc="connect timeout (s)"),

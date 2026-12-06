@@ -1,6 +1,7 @@
 """The Framework object: wires datastore, event bus, loader, scope, and the job runner."""
 from __future__ import annotations
 
+import re
 import socket
 import threading
 from typing import Any
@@ -318,11 +319,18 @@ class Framework:
 
     @staticmethod
     def _targets_of(module: Module) -> list[str]:
+        # RHOSTS/RHOST/TARGET may each hold a comma/space-separated list; every
+        # host is gated independently so one in-scope entry can't smuggle others.
         out: list[str] = []
+        seen: set[str] = set()
         for key in ("RHOSTS", "RHOST", "TARGET"):
             v = module.datastore.get(key)
-            if v:
-                out.append(str(v))
+            if not v:
+                continue
+            for part in re.split(r"[,\s]+", str(v).strip()):
+                if part and part not in seen:
+                    seen.add(part)
+                    out.append(part)
         return out
 
     def check(self, module: Module) -> Any:

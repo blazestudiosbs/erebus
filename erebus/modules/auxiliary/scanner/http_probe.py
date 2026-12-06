@@ -94,7 +94,8 @@ class HttpProbe(Auxiliary):
     attack = ["T1595.002", "T1592.002"]
     rank = Rank.NORMAL
     options = [
-        OptionSpec("RHOSTS", required=True, kind="cidr", desc="target ip / cidr / host"),
+        OptionSpec("RHOSTS", required=True, kind="cidr",
+                   desc="target ip / cidr / host(s), comma-separated"),
         OptionSpec("PORTS", default="80,443,8080,8443", kind="string",
                    desc="web ports to probe"),
         OptionSpec("SCHEME", default="auto", kind="string", desc="auto|http|https"),

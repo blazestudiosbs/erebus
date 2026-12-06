@@ -52,7 +52,8 @@ class WebContent(Auxiliary):
     attack = ["T1595.003"]
     rank = Rank.NORMAL
     options = [
-        OptionSpec("RHOSTS", required=True, kind="cidr", desc="target ip / cidr / host"),
+        OptionSpec("RHOSTS", required=True, kind="cidr",
+                   desc="target ip / cidr / host(s), comma-separated"),
         OptionSpec("PORT", default=80, kind="int", desc="target port"),
         OptionSpec("SCHEME", default="auto", kind="string", desc="auto|http|https"),
         OptionSpec("WORDLIST", default="", kind="string",
