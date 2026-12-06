@@ -24,6 +24,7 @@ from textual import events, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
+from textual.theme import Theme
 from textual.widgets import (
     Button,
     DataTable,
@@ -43,10 +44,36 @@ from erebus.ui import tui
 
 _SEV = ("critical", "high", "medium", "low", "info")
 
-# Curated colour schemes offered in Settings (all built into Textual).
-_THEMES = ["tokyo-night", "nord", "gruvbox", "dracula", "catppuccin-mocha",
+# The house colour scheme — a violet accent on near-black, lifted straight from the
+# web dashboard mockup (erebus/rpc/dashboard.html) so the cockpit and the dashboard
+# look like one product. Registered at mount and offered first in Settings.
+EREBUS_THEME = Theme(
+    name="erebus",
+    primary="#c9a3ff",       # soft violet — the brand accent
+    secondary="#9cdbff",     # cyan, for secondary emphasis (console verbs etc.)
+    accent="#c9a3ff",        # borders / statusbar text come from $accent
+    foreground="#e6e1ff",    # pale lavender-white body text
+    background="#05070d",    # near-black with a faint blue cast
+    surface="#141022",       # cards / tiles (rgba(20,16,34))
+    panel="#1b1630",         # panel borders / statusbar background
+    success="#5dffa5",
+    warning="#ff9d2e",
+    error="#ff6a6a",
+    dark=True,
+    variables={
+        "text-muted": "#8a81ad",
+        "border": "#241a3a",
+        "border-blurred": "#1b1630",
+        "scrollbar": "#241a3a",
+        "scrollbar-hover": "#3a2d55",
+        "scrollbar-active": "#c9a3ff",
+    },
+)
+
+# Curated colour schemes offered in Settings (erebus first, then Textual built-ins).
+_THEMES = ["erebus", "tokyo-night", "nord", "gruvbox", "dracula", "catppuccin-mocha",
            "monokai", "solarized-dark", "textual-light"]
-_DEFAULT_THEME = "tokyo-night"
+_DEFAULT_THEME = "erebus"
 _LAYOUTS = ["right", "bottom", "tab"]      # where the console lives
 
 
@@ -203,6 +230,7 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
                 yield Static(id="set_status", classes="panel")
 
     def on_mount(self) -> None:
+        self.register_theme(EREBUS_THEME)   # the house scheme (must precede setting it)
         self.theme = self._theme_name
         for tid, cols in (("#recon_tbl", ("host", "status", "scope")),
                           ("#find_tbl", ("sev", "host", "title")),

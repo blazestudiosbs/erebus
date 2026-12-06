@@ -229,7 +229,7 @@ def test_settings_theme_live_and_layout_persisted(tmp_path, monkeypatch):
 
     async def drive():
         async with app.run_test() as pilot:
-            assert app.theme == "tokyo-night"           # default applied on mount
+            assert app.theme == "erebus"                 # house scheme applied on mount
             app.query_one("#set_theme", Select).value = "nord"      # change scheme
             await pilot.pause(0.1)
             theme_now = app.theme
@@ -241,6 +241,26 @@ def test_settings_theme_live_and_layout_persisted(tmp_path, monkeypatch):
     assert theme_now == "nord"                          # theme switched live
     cfg = appmod._load_cfg()
     assert cfg["theme"] == "nord" and cfg["layout"] == "bottom"   # both persisted
+
+
+def test_erebus_house_theme_matches_the_mockup(tmp_path, monkeypatch):
+    # the cockpit ships the dashboard mockup's violet-on-black scheme as the default,
+    # registered and live on mount.
+    monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
+    from erebus.core.framework import Framework
+    from erebus.ui.app import EREBUS_THEME
+    assert (EREBUS_THEME.name, EREBUS_THEME.accent, EREBUS_THEME.background,
+            EREBUS_THEME.foreground) == ("erebus", "#c9a3ff", "#05070d", "#e6e1ff")
+
+    app = ErebusApp(Framework())
+
+    async def drive():
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            return app.theme, "erebus" in app.available_themes
+
+    theme_now, registered = asyncio.run(drive())
+    assert theme_now == "erebus" and registered          # default + registered on mount
 
 
 def test_layout_config_is_read_on_construct(tmp_path, monkeypatch):

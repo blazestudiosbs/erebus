@@ -5,6 +5,12 @@ this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 ### Added
+- **House "erebus" TUI theme, now the default**: the cockpit ships the web dashboard
+  mockup's colour scheme — a soft-violet accent (`#c9a3ff`) on near-black (`#05070d`)
+  with pale-lavender text — so the Textual cockpit and the web dashboard look like one
+  product. It's registered on mount and listed first in Settings (the eight built-in
+  Textual schemes remain selectable). A saved theme choice still wins; this only changes
+  the out-of-the-box default.
 - **Safe PoC verification** (`auxiliary/verify/safe_poc`): run a *real*, minimal,
   non-destructive, in-scope proof of concept for a finding and capture redacted evidence
   straight into the report — the "actually prove it" step of a bounty, kept inside
