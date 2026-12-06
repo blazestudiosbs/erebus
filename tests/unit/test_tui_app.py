@@ -138,9 +138,14 @@ def test_companion_is_off_by_default_and_toggles(monkeypatch, tmp_path):
     assert [repr(w.error) for w in app.workers if getattr(w, "error", None)] == []
 
 
+def _console_text(app) -> str:
+    """Plain text of the RichLog console pane (Strip.text drops styling + ANSI)."""
+    from textual.widgets import RichLog
+    return "\n".join(strip.text for strip in app.query_one("#console_log", RichLog).lines)
+
+
 def test_embedded_console_drives_shared_framework(tmp_path, monkeypatch):
     monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
-    from textual.widgets import Log
 
     from erebus.core.framework import Framework
     fw = Framework()
@@ -154,8 +159,7 @@ def test_embedded_console_drives_shared_framework(tmp_path, monkeypatch):
             await pilot.pause(0.3)
             app._run_console("scope show")                  # output captured into the log
             await pilot.pause(0.3)
-            log_text = "\n".join(app.query_one("#console_log", Log).lines)
-            return log_text
+            return _console_text(app)
 
     log_text = asyncio.run(drive())
     rules = fw.scope.show()
@@ -217,6 +221,76 @@ def test_tab_in_console_completes_instead_of_switching_tabs(tmp_path, monkeypatc
     assert value == "recon "                      # Tab completed the verb
     assert active_after == active_before          # and did NOT change the open tab
     assert [repr(w.error) for w in app.workers if getattr(w, "error", None)] == []
+
+
+def test_number_key_jumps_to_tab(tmp_path, monkeypatch):
+    # a number key is a shortcut to the matching tab (when not typing in an input)
+    monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
+    from textual.widgets import TabbedContent
+
+    from erebus.core.framework import Framework
+    app = ErebusApp(Framework())
+
+    async def drive():
+        async with app.run_test() as pilot:
+            app.set_focus(None)              # not in the console input, so digits are shortcuts
+            await pilot.pause()
+            await pilot.press("3")           # 3 -> Findings
+            await pilot.pause()
+            return app.query_one(TabbedContent).active
+
+    assert asyncio.run(drive()) == "tab_findings"
+    assert [repr(w.error) for w in app.workers if getattr(w, "error", None)] == []
+
+
+def test_multiline_paste_runs_each_command(tmp_path, monkeypatch):
+    # pasting a block into the console runs each complete line; the trailing partial
+    # line is left in the box (the Termius cut/paste fix)
+    monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
+    from textual import events
+    from textual.widgets import Input
+
+    from erebus.core.framework import Framework
+    fw = Framework()
+    app = ErebusApp(fw)
+
+    async def drive():
+        async with app.run_test() as pilot:
+            cmd = app.query_one("#console_cmd", Input)
+            cmd.focus()
+            await pilot.pause()
+            # a paste is delivered to the focused input, like a real terminal paste
+            cmd.post_message(events.Paste(
+                "scope allow *.a.com\nscope allow *.b.com\nscope sh"))
+            await pilot.pause(0.6)
+            return cmd.value
+
+    remainder = asyncio.run(drive())
+    rules = fw.scope.show()
+    assert "*.a.com" in rules and "*.b.com" in rules   # both complete lines ran
+    assert remainder == "scope sh"                     # trailing partial kept for review
+    assert [repr(w.error) for w in app.workers if getattr(w, "error", None)] == []
+
+
+def test_singleline_paste_inserts_once(tmp_path, monkeypatch):
+    # a paste with no newline is left to the base Input — inserted exactly once
+    monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
+    from textual import events
+    from textual.widgets import Input
+
+    from erebus.core.framework import Framework
+    app = ErebusApp(Framework())
+
+    async def drive():
+        async with app.run_test() as pilot:
+            cmd = app.query_one("#console_cmd", Input)
+            cmd.focus()
+            await pilot.pause()
+            cmd.post_message(events.Paste("use auxiliary/scanner/http_get"))
+            await pilot.pause(0.3)
+            return cmd.value
+
+    assert asyncio.run(drive()) == "use auxiliary/scanner/http_get"   # once, not doubled
 
 
 def test_settings_theme_live_and_layout_persisted(tmp_path, monkeypatch):
