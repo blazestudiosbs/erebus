@@ -243,6 +243,33 @@ def test_settings_theme_live_and_layout_persisted(tmp_path, monkeypatch):
     assert cfg["theme"] == "nord" and cfg["layout"] == "bottom"   # both persisted
 
 
+def test_jobs_tab_shows_persisted_history(tmp_path, monkeypatch):
+    # the Jobs tab reads the store, so a finished job from a prior run is visible
+    # (not just whatever thread happens to be running now).
+    monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
+    from erebus.core.framework import Framework
+    fw = Framework()
+    fw.op_new("hist")
+    jid = fw.store.add_job("portscan", key="auxiliary/scanner/portscan",
+                           target="a.example.com")
+    fw.store.set_job_status(jid, "done")
+    app = ErebusApp(fw)
+
+    async def drive():
+        async with app.run_test() as pilot:
+            from textual.widgets import DataTable, TabbedContent
+            app.query_one(TabbedContent).active = "tab_jobs"
+            await pilot.pause()
+            jt = app.query_one("#jobs_tbl", DataTable)
+            return jt.row_count, [str(c) for c in jt.get_row_at(0)]
+
+    rows, first = asyncio.run(drive())
+    assert rows == 1
+    assert str(jid) in first[0] and "auxiliary/scanner/portscan" in first[1]
+    assert "a.example.com" in first[2] and "done" in first[3]
+    assert [repr(w.error) for w in app.workers if getattr(w, "error", None)] == []
+
+
 def test_erebus_house_theme_matches_the_mockup(tmp_path, monkeypatch):
     # the cockpit ships the dashboard mockup's violet-on-black scheme as the default,
     # registered and live on mount.
