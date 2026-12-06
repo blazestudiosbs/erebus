@@ -127,14 +127,16 @@ def test_companion_is_off_by_default_and_toggles(monkeypatch, tmp_path):
             off_calls = list(asked)
             # toggle on, then ask -> the read-only copilot is consulted
             app.query_one("#comp_switch", Switch).value = True
-            await pilot.pause(0.1)
+            await pilot.pause(0.3)
             app._ask_companion("what next?")
             await pilot.pause(0.3)
             return off_calls
 
     off_calls = asyncio.run(drive())
     assert off_calls == []                       # gated while off
-    assert asked == ["what next?"]               # consulted once, only after toggling on
+    assert "what next?" in asked                 # ask consulted after toggling on
+    # toggling on also kicked a live suggestion through the same read-only copilot
+    assert any("what should I do next" in q for q in asked)
     assert [repr(w.error) for w in app.workers if getattr(w, "error", None)] == []
 
 
@@ -398,3 +400,97 @@ def test_layout_config_is_read_on_construct(tmp_path, monkeypatch):
     from erebus.core.framework import Framework
     app = ErebusApp(Framework())
     assert app._layout == "tab" and app._theme_name == "gruvbox"
+
+
+def test_note_box_files_a_note_to_notes_md(tmp_path, monkeypatch):
+    # typing in the note box (under the command) files a note via the console `note` cmd
+    monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
+    notes = tmp_path / "notes.md"
+    monkeypatch.setenv("EREBUS_NOTES", str(notes))
+    from textual.widgets import Input
+
+    from erebus.core.framework import Framework
+    app = ErebusApp(Framework())
+
+    async def drive():
+        async with app.run_test() as pilot:
+            box = app.query_one("#note_input", Input)
+            box.value = "id/iam are internal services behind the ALB"
+            app._file_note(box.value)
+            await pilot.pause(0.4)
+            return box.value
+
+    remainder = asyncio.run(drive())
+    assert remainder == ""                                           # box cleared after filing
+    assert "NOTE: id/iam are internal services behind the ALB" in notes.read_text()
+
+
+def test_companion_command_provider_pipes_to_local_command(tmp_path, monkeypatch):
+    # the 'command' backend pipes the prompt to a local command and shows its stdout.
+    # `cat` echoes stdin back, so the question comes back out — a real end-to-end pipe,
+    # no LLM involved.
+    monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
+    from textual.widgets import Input, Log, Switch
+
+    from erebus.core.framework import Framework
+    app = ErebusApp(Framework())
+
+    async def drive():
+        async with app.run_test() as pilot:
+            app.query_one("#comp_cmd", Input).value = "cat"    # echoes stdin -> stdout
+            app._provider = "command"
+            app.query_one("#comp_switch", Switch).value = True
+            await pilot.pause(0.4)
+            app._ask_companion("PINGMARKER-42")
+            await pilot.pause(0.7)
+            return "\n".join(app.query_one("#comp_log", Log).lines)
+
+    log = asyncio.run(drive())
+    assert "PINGMARKER-42" in log            # piped through `cat` and returned as the answer
+    assert [repr(w.error) for w in app.workers if getattr(w, "error", None)] == []
+
+
+def test_draft_note_fills_the_note_box_for_review(tmp_path, monkeypatch):
+    # ✎ draft asks the companion for a one-line note and drops it in the box (not filed)
+    monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
+    import erebus.copilot as copilot
+
+    class _FakeCopilot:
+        def __init__(self, fw, conn): ...
+        def ask(self, q, max_tokens=512):
+            return "iam.corporatetools.com /health returns 'All gud' (benign liveness)"
+    monkeypatch.setattr(copilot, "Copilot", _FakeCopilot)
+
+    from textual.widgets import Input, Switch
+
+    from erebus.core.framework import Framework
+    app = ErebusApp(Framework())
+
+    async def drive():
+        async with app.run_test() as pilot:
+            app.query_one("#comp_switch", Switch).value = True
+            await pilot.pause(0.2)
+            app._draft_note()
+            await pilot.pause(0.3)
+            return app.query_one("#note_input", Input).value
+
+    assert asyncio.run(drive()) == \
+        "iam.corporatetools.com /health returns 'All gud' (benign liveness)"
+
+
+def test_companion_provider_persisted_on_change(tmp_path, monkeypatch):
+    monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
+    from textual.widgets import Select
+
+    from erebus.core.framework import Framework
+    from erebus.ui import app as appmod
+    app = ErebusApp(Framework())
+    assert app._provider == "command"                   # the default backend
+
+    async def drive():
+        async with app.run_test() as pilot:
+            app.query_one("#comp_provider", Select).value = "ollama"
+            await pilot.pause(0.1)
+
+    asyncio.run(drive())
+    assert appmod._load_cfg()["companion_provider"] == "ollama"
