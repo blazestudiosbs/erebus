@@ -132,6 +132,47 @@ def job_rows(framework: Any, limit: int = 200) -> list[dict[str, Any]]:
     return out
 
 
+# --- console pane helpers (pure, so app.py's Textual shell stays untested) ------
+# Module output reaches the TUI with its ANSI colour already stripped, so the only
+# signal left to colour by is the CLI's own line prefix ([+]/[*]/[-]/[!]). These map
+# a line to a Rich style name; app.py writes each line as a styled Text.
+_CONSOLE_PREFIX_STYLE: list[tuple[str, str]] = [
+    ("[+]", "bold green"),     # a hit / success
+    ("[-]", "bold red"),       # a failure
+    ("[x]", "bold red"),
+    ("[command error]", "bold red"),
+    ("[!]", "bold yellow"),    # a warning
+    ("[~]", "yellow"),
+    ("[*]", "cyan"),           # progress / status
+]
+
+
+def console_style(line: str) -> str:
+    """Rich style for one console line, by its CLI prefix ("" = default colour)."""
+    s = line.lstrip()
+    if s.startswith("erebus >"):
+        return "bold magenta"      # the echoed command itself
+    for prefix, style in _CONSOLE_PREFIX_STYLE:
+        if s.startswith(prefix):
+            return style
+    return ""
+
+
+def split_paste(existing: str, pasted: str) -> tuple[list[str], str]:
+    """Split a multi-line paste into commands to run now + the trailing partial line.
+
+    Combines whatever is already in the box with the pasted text, normalises
+    newlines, and returns (complete non-blank lines, the last line to leave in the
+    box). A paste ending in a newline leaves "" behind, so every line runs — exactly
+    like pasting into a shell. This lets a block of commands pasted into Termius run
+    cleanly instead of garbling the single-line input.
+    """
+    text = (existing + pasted).replace("\r\n", "\n").replace("\r", "\n")
+    parts = text.split("\n")
+    complete = [p.strip() for p in parts[:-1]]
+    return [p for p in complete if p], parts[-1]
+
+
 def monitor_delta(framework: Any) -> dict[str, Any]:
     """The last recon-diff between the two most recent snapshots (for Monitor)."""
     from erebus.lib import recondiff

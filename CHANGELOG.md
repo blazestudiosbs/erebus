@@ -5,6 +5,18 @@ this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 ### Added
+- **TUI polish — colour-coded console, tab shortcuts, and paste that works in Termius.**
+  Three cockpit quality-of-life fixes: (1) the Console pane now colours each line by its
+  CLI prefix — `[+]` hits green, `[*]` progress cyan, `[-]`/errors red, `[!]` warnings
+  yellow, the echoed command magenta — so a run's output is scannable at a glance (it moved
+  from a plain `Log` to a `RichLog`; lines are written as styled Rich `Text`, never markup,
+  so a literal `[*]` in output can't be mis-parsed). (2) Number keys **1–9 jump straight to
+  a tab** (Overview…Settings), with a legend on the Overview tab; they're inert while you're
+  typing in an input, so they never fight the console. (3) Pasting a **block of commands**
+  into the console now runs each complete line in order and leaves the trailing partial line
+  in the box — like pasting into a shell — instead of the single-line input keeping only the
+  first line and garbling the rest. Pasted commands run through a serial queue so they can't
+  race or cancel each other.
 - **`scanner/http_get` — capture a response body, not just its status.** `http_probe`
   fingerprints the root and `web_content` tells you *which* paths exist, but neither
   shows you what a path actually returns. `http_get` does one GET of a single `PATH`,

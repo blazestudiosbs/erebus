@@ -72,6 +72,33 @@ def test_job_rows_relabels_live_running(monkeypatch):
     assert row["status"] == "running" and row["dur"] == "…"
 
 
+def test_console_style_colours_by_cli_prefix():
+    assert tui.console_style("[+] https://x 200") == "bold green"
+    assert tui.console_style("[*] probing 4 endpoints") == "cyan"
+    assert tui.console_style("  [-] connection refused") == "bold red"   # leading space ok
+    assert tui.console_style("[!] throttling") == "bold yellow"
+    assert tui.console_style("[command error] boom") == "bold red"
+    assert tui.console_style("erebus > scope show") == "bold magenta"
+    assert tui.console_style("plain output line") == ""                  # default colour
+
+
+def test_split_paste_runs_complete_lines_keeps_trailing_partial():
+    # a block with no trailing newline: last line stays in the box for review
+    complete, remainder = tui.split_paste("", "use x\nset RHOSTS a,b\nru")
+    assert complete == ["use x", "set RHOSTS a,b"] and remainder == "ru"
+
+
+def test_split_paste_trailing_newline_runs_everything():
+    complete, remainder = tui.split_paste("", "run\n")
+    assert complete == ["run"] and remainder == ""
+
+
+def test_split_paste_combines_existing_box_and_normalises_crlf():
+    # whatever's already typed is prepended; CRLF/CR are normalised; blanks dropped
+    complete, remainder = tui.split_paste("use ", "mod\r\n\r\nset PORT 443\n")
+    assert complete == ["use mod", "set PORT 443"] and remainder == ""
+
+
 def test_monitor_delta_needs_two_snapshots():
     fw = _seed()
     assert tui.monitor_delta(fw)["delta"] is None       # zero snapshots

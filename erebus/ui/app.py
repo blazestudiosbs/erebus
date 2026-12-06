@@ -18,8 +18,10 @@ back to the stdlib curses cockpit when it isn't installed.
 from __future__ import annotations
 
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
+from rich.text import Text
 from textual import events, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
@@ -31,6 +33,7 @@ from textual.widgets import (
     Footer,
     Input,
     Log,
+    RichLog,
     Select,
     Static,
     Switch,
@@ -108,6 +111,26 @@ def _save_cfg(cfg: dict[str, Any]) -> None:
         pass
 
 
+class ConsoleInput(Input):
+    """The console command box. Textual's single-line Input keeps only a paste's first
+    line, which is the 'acting up' when you paste a block of commands into Termius.
+
+    Textual dispatches ``_on_paste`` to every class in the MRO, so the base Input still
+    does its own (first-line) insert whatever we do here — we can't suppress it. So for a
+    multi-line paste we capture the box as it was *before* the paste and schedule a
+    correction (``handle_console_paste``) that runs after the base insert: it queues every
+    complete line and overwrites the box with just the trailing partial line. A single-line
+    paste is left entirely to the base handler (no double-insert)."""
+
+    def _on_paste(self, event: events.Paste) -> None:  # noqa: D401 - Textual hook
+        text = event.text or ""
+        if "\n" not in text and "\r" not in text:
+            return                      # single-line: let the base Input insert it
+        handler = getattr(self.app, "handle_console_paste", None)
+        if callable(handler):
+            self.app.call_after_refresh(handler, self.value, text)
+
+
 class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives in ui/tui
     TITLE = "Erebus"
     # All colours come from the active Textual theme, so one scheme drives the whole UI
@@ -136,6 +159,18 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         Binding("c", "goto_companion", "Companion"),
         Binding("t", "goto_console", "Console"),
         Binding("g", "goto_settings", "Settings"),
+        # number keys jump straight to a tab (hidden from the footer to keep it tidy;
+        # a legend lives on the Overview tab). Inactive while typing in an Input, which
+        # consumes the digit, so they never fight the console.
+        Binding("1", "goto_tab('tab_overview')", "Overview", show=False),
+        Binding("2", "goto_tab('tab_recon')", "Recon", show=False),
+        Binding("3", "goto_tab('tab_findings')", "Findings", show=False),
+        Binding("4", "goto_tab('tab_monitor')", "Monitor", show=False),
+        Binding("5", "goto_tab('tab_jobs')", "Jobs", show=False),
+        Binding("6", "goto_tab('tab_scopes')", "Scopes", show=False),
+        Binding("7", "goto_tab('tab_update')", "Update", show=False),
+        Binding("8", "goto_tab('tab_companion')", "Companion", show=False),
+        Binding("9", "goto_tab('tab_settings')", "Settings", show=False),
     ]
 
     def __init__(self, framework: Any) -> None:
@@ -146,6 +181,11 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         self._companion_on = False
         self._console: Any = None
         self._transcript: Any = None
+        # console command queue: a multi-line paste enqueues several commands that run
+        # one after another (a single worker drains them), so pasted blocks don't race.
+        self._cmd_queue: list[str] = []
+        self._cmd_lock = Lock()
+        self._draining = False
         cfg = _load_cfg()
         self._theme_name: str = str(cfg.get("theme")) if cfg.get("theme") in _THEMES \
             else _DEFAULT_THEME
@@ -171,8 +211,8 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         with Vertical(id="console_panel", classes=extra):
             yield Static("Console  [dim]— 📝 logging → notes.md · Tab completes · "
                          "note <text>[/]", classes="panel")
-            yield Log(id="console_log", highlight=False)
-            yield Input(placeholder="erebus console — scope show · recon <domain> probe · "
+            yield RichLog(id="console_log", highlight=False, markup=False, wrap=True)
+            yield ConsoleInput(placeholder="erebus console — scope show · recon <domain> probe · "
                         "use/set/run · note <text> · Tab completes …", id="console_cmd")
 
     def _compose_tabs(self, console_tab: bool) -> ComposeResult:
@@ -186,8 +226,8 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
                 with TabPane("Console", id="tab_console"):
                     yield Static("[dim]📝 logging → notes.md · Tab completes · note <text>[/]",
                                  classes="panel")
-                    yield Log(id="console_log", highlight=False)
-                    yield Input(placeholder="erebus console — run a command, Enter to run; "
+                    yield RichLog(id="console_log", highlight=False, markup=False, wrap=True)
+                    yield ConsoleInput(placeholder="erebus console — run a command, Enter to run; "
                                 "Tab completes; note <text> to annotate", id="console_cmd")
             with TabPane("Recon", id="tab_recon"):
                 yield DataTable(id="recon_tbl")
@@ -270,7 +310,10 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
             self.query_one(f"#tile_{k}", Static).update(f"[b]{v}[/]\n{k}")
         self.query_one("#ov_detail", Static).update(
             f"sessions {ov['sessions']} · running jobs {ov['jobs']}\n"
-            f"severity: " + "  ".join(f"{s} {ov['severity'][s]}" for s in _SEV))
+            f"severity: " + "  ".join(f"{s} {ov['severity'][s]}" for s in _SEV)
+            + "\n\n[dim]keys: 1 Overview · 2 Recon · 3 Findings · 4 Monitor · 5 Jobs · "
+            "6 Scopes · 7 Update · 8 Companion · 9 Settings · t Console · r refresh · "
+            "s H1-draft · q quit[/]")
 
         rt = self.query_one("#recon_tbl", DataTable)
         rt.clear()
@@ -341,6 +384,14 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
     def action_goto_settings(self) -> None:
         self.query_one(TabbedContent).active = "tab_settings"
 
+    def action_goto_tab(self, tab_id: str) -> None:
+        """Jump to a tab by id (number-key shortcuts); a no-op if it isn't present
+        in the current layout (e.g. the Console tab only exists in the 'tab' layout)."""
+        try:
+            self.query_one(TabbedContent).active = tab_id
+        except Exception:  # noqa: BLE001 - unknown/absent tab id is just ignored
+            pass
+
     # -- settings: theme (live) + layout (persisted, next launch) -----------
     def on_select_changed(self, event: Select.Changed) -> None:
         if event.select.id == "set_theme":
@@ -366,27 +417,50 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
             self._console = EreConsole(framework=self.fw, banner=False)
         return self._console
 
+    def _clog_write(self, line: str, style: str | None = None) -> None:
+        """Write one colour-coded line to the console pane. Lines are written as Rich
+        Text (never markup), so a raw ``[+]`` / ``[*]`` in module output can't be
+        mis-parsed as a tag; the colour comes from the line's CLI prefix."""
+        s = tui.console_style(line) if style is None else style
+        self.query_one("#console_log", RichLog).write(Text(line, style=s) if s else Text(line))
+
     def _run_console(self, line: str) -> None:
+        """Enter-submit: clear the box and enqueue one command."""
+        self.query_one("#console_cmd", Input).value = ""
+        self._enqueue_console(line)
+
+    def _enqueue_console(self, line: str) -> None:
+        """Queue a command and make sure the single drain-worker is running."""
         line = (line or "").strip()
-        log = self.query_one("#console_log", Log)
         if not line:
             return
-        self.query_one("#console_cmd", Input).value = ""
-        if line in ("exit", "quit", "q"):
-            log.write_line("(use 'q' to quit the whole TUI; the console stays open)")
-            return
-        log.write_line(f"erebus > {line}")
-        self._console_exec(line)
+        with self._cmd_lock:
+            self._cmd_queue.append(line)
+            if self._draining:
+                return
+            self._draining = True
+        self._drain_console()
 
-    def _get_transcript(self) -> Any:
-        """The per-session activity transcript (lazy; best-effort, never raises)."""
-        if self._transcript is None:
-            from erebus.reporting.transcript import Transcript
-            self._transcript = Transcript(kind="tui")
-        return self._transcript
+    @work(thread=True, group="console")
+    def _drain_console(self) -> None:
+        """Run queued commands one at a time (so a pasted block can't race or cancel
+        itself). Echoes each command, then executes it against the shared framework."""
+        while True:
+            with self._cmd_lock:
+                if not self._cmd_queue:
+                    self._draining = False
+                    return
+                line = self._cmd_queue.pop(0)
+            if line in ("exit", "quit", "q"):
+                self.call_from_thread(
+                    self._clog_write,
+                    "(use 'q' to quit the whole TUI; the console stays open)", "dim")
+                continue
+            self.call_from_thread(self._clog_write, f"erebus > {line}")
+            self._exec_one(line)
 
-    @work(thread=True, exclusive=True, group="console")
-    def _console_exec(self, line: str) -> None:
+    def _exec_one(self, line: str) -> None:
+        """Execute one console command (called on the drain-worker thread)."""
         import contextlib
         import io
         import re
@@ -409,10 +483,31 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
             mark = "ok" if ok else "error"
             append_note(f"`{line}` → {mark}" + (f" ({n} line{'s' if n != 1 else ''})"
                                                 if n else ""))
-        log = self.query_one("#console_log", Log)
         for ln in text.splitlines() or [""]:
-            self.call_from_thread(log.write_line, ln)
+            self.call_from_thread(self._clog_write, ln)
         self.call_from_thread(self.refresh_data)   # reflect any new hosts/findings at once
+
+    def _get_transcript(self) -> Any:
+        """The per-session activity transcript (lazy; best-effort, never raises)."""
+        if self._transcript is None:
+            from erebus.reporting.transcript import Transcript
+            self._transcript = Transcript(kind="tui")
+        return self._transcript
+
+    def handle_console_paste(self, existing: str, text: str) -> None:
+        """Run a multi-line paste as a block of commands (scheduled by ``ConsoleInput``).
+
+        ``existing`` is the box content from *before* the paste; we split it together with
+        the pasted text, enqueue every complete line, and overwrite the box with just the
+        trailing partial line — exactly like pasting into a shell. Overwriting also undoes
+        the base Input's first-line insert that ran before this callback.
+        """
+        complete, remainder = tui.split_paste(existing, text)
+        for ln in complete:
+            self._enqueue_console(ln)
+        inp = self.query_one("#console_cmd", Input)
+        inp.value = remainder
+        inp.cursor_position = len(remainder)
 
     def on_key(self, event: events.Key) -> None:
         """Tab in the console input completes a command/module/option instead of moving
@@ -431,7 +526,7 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
             inp.value = new_text
             inp.cursor_position = len(new_text)
         elif options:
-            self.query_one("#console_log", Log).write_line("  ".join(options[:60]))
+            self._clog_write("  ".join(options[:60]), style="dim")
 
     # -- companion (advisory AI copilot, off by default, read-only) ---------
     def _companion_hint(self) -> str:
