@@ -265,8 +265,35 @@ def test_jobs_tab_shows_persisted_history(tmp_path, monkeypatch):
 
     rows, first = asyncio.run(drive())
     assert rows == 1
-    assert str(jid) in first[0] and "auxiliary/scanner/portscan" in first[1]
-    assert "a.example.com" in first[2] and "done" in first[3]
+    # columns: job · status · module · target · started · dur (status before target)
+    assert str(jid) in first[0] and "done" in first[1]
+    assert "auxiliary/scanner/portscan" in first[2] and "a.example.com" in first[3]
+    assert [repr(w.error) for w in app.workers if getattr(w, "error", None)] == []
+
+
+def test_jobs_tab_truncates_long_target_so_status_stays_visible(tmp_path, monkeypatch):
+    # regression: a long multi-host RHOSTS target must not push status off-screen
+    monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
+    from erebus.core.framework import Framework
+    fw = Framework()
+    fw.op_new("hist")
+    long_target = ",".join(f"host{i}.corporatetools.com" for i in range(12))
+    jid = fw.store.add_job("http_probe", key="auxiliary/scanner/http_probe",
+                           target=long_target)
+    fw.store.set_job_status(jid, "done")
+    app = ErebusApp(fw)
+
+    async def drive():
+        async with app.run_test() as pilot:
+            from textual.widgets import DataTable, TabbedContent
+            app.query_one(TabbedContent).active = "tab_jobs"
+            await pilot.pause()
+            jt = app.query_one("#jobs_tbl", DataTable)
+            return [str(c) for c in jt.get_row_at(0)]
+
+    first = asyncio.run(drive())
+    assert "done" in first[1]                       # status is the 2nd column, visible
+    assert first[3].endswith("…") and len(first[3]) <= 40   # target truncated
     assert [repr(w.error) for w in app.workers if getattr(w, "error", None)] == []
 
 

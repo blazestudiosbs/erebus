@@ -240,7 +240,7 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         self.theme = self._theme_name
         for tid, cols in (("#recon_tbl", ("host", "status", "scope")),
                           ("#find_tbl", ("sev", "host", "title")),
-                          ("#jobs_tbl", ("job", "module", "target", "status", "started", "dur")),
+                          ("#jobs_tbl", ("job", "status", "module", "target", "started", "dur")),
                           ("#scope_tbl", ("name", "type", "size"))):
             tbl = self.query_one(tid, DataTable)
             if not tbl.columns:
@@ -289,8 +289,13 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         for j in tui.job_rows(self.fw):
             status = str(j["status"])
             colour = _JOB_STATUS_COLOUR.get(status, "white")
-            jt.add_row(str(j["id"]), j["module"], j["target"],
-                       f"[{colour}]{status}[/]", j["started"], j["dur"])
+            # status first (always visible); truncate the target so a long multi-host
+            # RHOSTS list can't push status/started/dur off the right edge.
+            tgt = str(j["target"])
+            if len(tgt) > 40:
+                tgt = tgt[:39] + "…"
+            jt.add_row(str(j["id"]), f"[{colour}]{status}[/]", j["module"],
+                       tgt, j["started"], j["dur"])
 
         md = tui.monitor_delta(self.fw)
         if md["delta"] is None:
