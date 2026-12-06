@@ -84,6 +84,11 @@ _THEMES = ["erebus", "tokyo-night", "nord", "gruvbox", "dracula", "catppuccin-mo
            "monokai", "solarized-dark", "textual-light"]
 _DEFAULT_THEME = "erebus"
 _LAYOUTS = ["right", "bottom", "tab"]      # where the console lives
+# Companion backends. "command" pipes the engagement snapshot to a local command (e.g.
+# `claude -p`) and shows its output — nothing leaves the box unless that command sends it.
+_PROVIDERS = ["command", "ollama", "anthropic", "openai"]
+_DEFAULT_PROVIDER = "command"
+_DEFAULT_COMPANION_CMD = "claude -p"
 
 
 def _cfg_path() -> Path:
@@ -149,6 +154,10 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
     #console_panel.bottom { width: 1fr; height: 42%; border-top: solid $accent;
         border-left: none; }
     #console_log { height: 1fr; }
+    #notes_row { height: 3; }
+    #note_input { width: 1fr; }
+    #comp_suggestions { height: auto; max-height: 8; color: $text-muted; }
+    #comp_cmd { margin: 0 0 1 0; }
     """
     BINDINGS = [
         Binding("q", "quit", "Quit"),
@@ -179,6 +188,7 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         self._finding_ids: list[dict[str, Any]] = []
         self._scope_names: list[str] = []
         self._companion_on = False
+        self._suggesting = False     # a companion suggestion is in flight (avoid piling up)
         self._console: Any = None
         self._transcript: Any = None
         # console command queue: a multi-line paste enqueues several commands that run
@@ -190,6 +200,9 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         self._theme_name: str = str(cfg.get("theme")) if cfg.get("theme") in _THEMES \
             else _DEFAULT_THEME
         self._layout: str = str(cfg.get("layout")) if cfg.get("layout") in _LAYOUTS else "right"
+        self._provider: str = str(cfg.get("companion_provider")) \
+            if cfg.get("companion_provider") in _PROVIDERS else _DEFAULT_PROVIDER
+        self._companion_cmd: str = str(cfg.get("companion_cmd") or _DEFAULT_COMPANION_CMD)
 
     def compose(self) -> ComposeResult:
         yield Static(id="statusbar")
@@ -214,6 +227,16 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
             yield RichLog(id="console_log", highlight=False, markup=False, wrap=True)
             yield ConsoleInput(placeholder="erebus console — scope show · recon <domain> probe · "
                         "use/set/run · note <text> · Tab completes …", id="console_cmd")
+            yield from self._compose_notes_row()
+
+    def _compose_notes_row(self) -> ComposeResult:
+        """A note box under the command, a draft-note button, and the companion's live
+        suggestions (shown beneath notes when the companion is on)."""
+        with Horizontal(id="notes_row"):
+            yield Input(placeholder="note — an observation; Enter files it to notes.md",
+                        id="note_input")
+            yield Button("✎ draft", id="note_suggest", classes="act")
+        yield Static(id="comp_suggestions", classes="panel")
 
     def _compose_tabs(self, console_tab: bool) -> ComposeResult:
         with TabbedContent(initial="tab_overview"):
@@ -229,6 +252,7 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
                     yield RichLog(id="console_log", highlight=False, markup=False, wrap=True)
                     yield ConsoleInput(placeholder="erebus console — run a command, Enter to run; "
                                 "Tab completes; note <text> to annotate", id="console_cmd")
+                    yield from self._compose_notes_row()
             with TabPane("Recon", id="tab_recon"):
                 yield DataTable(id="recon_tbl")
             with TabPane("Findings", id="tab_findings"):
@@ -256,10 +280,11 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
                 with Horizontal(id="comp_bar"):
                     yield Static("Companion", id="comp_label")
                     yield Switch(value=False, id="comp_switch")
-                    yield Select([("ollama", "ollama"), ("anthropic", "anthropic"),
-                                  ("openai", "openai")], value="ollama", allow_blank=False,
-                                 id="comp_provider")
+                    yield Select([(p, p) for p in _PROVIDERS], value=self._provider,
+                                 allow_blank=False, id="comp_provider")
                     yield Button("Suggest next steps", id="comp_suggest", classes="act")
+                yield Input(value=self._companion_cmd, id="comp_cmd",
+                            placeholder="companion command (provider=command), e.g. 'claude -p'")
                 yield Static(id="comp_hint", classes="panel")
                 yield Input(placeholder="ask the companion about this engagement…",
                             id="comp_input", disabled=True)
@@ -286,6 +311,7 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
             if not tbl.columns:
                 tbl.add_columns(*cols)
         self.query_one("#comp_hint", Static).update(self._companion_hint())
+        self.query_one("#comp_suggestions", Static).update(self._suggestions_idle_hint())
         self.refresh_data()
         self.set_interval(2.5, self.refresh_data)
         self._check_update()
@@ -404,9 +430,15 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
             self._persist()
             self.query_one("#set_status", Static).update(
                 f"[green]layout set to '{self._layout}'[/] — relaunch the TUI to apply it")
+        elif event.select.id == "comp_provider":
+            self._provider = str(event.value)
+            self._persist()
+            self.query_one("#comp_hint", Static).update(self._companion_hint())
 
     def _persist(self) -> None:
-        _save_cfg({"theme": self._theme_name, "layout": self._layout})
+        _save_cfg({"theme": self._theme_name, "layout": self._layout,
+                   "companion_provider": self._provider,
+                   "companion_cmd": self._companion_cmd})
 
     # -- embedded console (drives the SAME framework; tabs update live) ------
     def _get_console(self) -> Any:
@@ -486,6 +518,7 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         for ln in text.splitlines() or [""]:
             self.call_from_thread(self._clog_write, ln)
         self.call_from_thread(self.refresh_data)   # reflect any new hosts/findings at once
+        self.call_from_thread(self._maybe_suggest)  # refresh companion suggestions (if on)
 
     def _get_transcript(self) -> Any:
         """The per-session activity transcript (lazy; best-effort, never raises)."""
@@ -531,17 +564,42 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
     # -- companion (advisory AI copilot, off by default, read-only) ---------
     def _companion_hint(self) -> str:
         if self._companion_on:
-            return ("[green]Companion ON[/] — advisory only; it reads the engagement and "
-                    "suggests, it never runs anything. Ask below, or 'Suggest next steps'.")
-        return ("[dim]Companion is OFF.[/] Toggle it on to enable the advisory copilot "
-                "(needs an LLM: ollama by default, or anthropic/openai with a key in the "
-                "vault). It only reads engagement state and suggests — never acts.")
+            return (f"[green]Companion ON[/] ([b]{self._provider}[/]) — advisory only; it reads "
+                    "the engagement and suggests, it never runs anything. It refreshes "
+                    "suggestions under the note box after each command. Ask below, or "
+                    "'Suggest next steps'.")
+        return ("[dim]Companion is OFF.[/] Toggle it on for an advisory copilot that, after "
+                "each command, suggests next steps under the note box. Default backend "
+                "[b]command[/] pipes the engagement snapshot to a local command (e.g. "
+                "'claude -p') — nothing leaves the box unless that command sends it; or pick "
+                "ollama/anthropic/openai. It only reads and suggests — never acts.")
+
+    def _suggestions_idle_hint(self) -> str:
+        return ("[dim]companion off — turn it on (Companion tab, or press 8) for live "
+                "next-step suggestions here, and ✎ draft to draft a note[/]")
+
+    def _companion_connector(self, provider: str) -> Any:
+        """Build the copilot connector for a provider. 'command' pipes to a local command;
+        the others go through the LLM connector (key from the vault)."""
+        if provider == "command":
+            from erebus.connectors.command import CommandConnector
+            cmd = (self.query_one("#comp_cmd", Input).value or self._companion_cmd).strip()
+            return CommandConnector(cmd, timeout=120.0)
+        from erebus.connectors.llm import LLMConnector
+        conf = getattr(self.fw, "config", {})
+        return LLMConnector(self.fw.vault, provider=provider, timeout=120.0,
+                            offline=bool(conf.get("offline")), tor=bool(conf.get("tor")))
 
     def on_switch_changed(self, event: Switch.Changed) -> None:
         if event.switch.id == "comp_switch":
             self._companion_on = event.value
             self.query_one("#comp_input", Input).disabled = not event.value
             self.query_one("#comp_hint", Static).update(self._companion_hint())
+            if event.value:
+                self._maybe_suggest()                     # first suggestion right away
+            else:
+                self.query_one("#comp_suggestions", Static).update(
+                    self._suggestions_idle_hint())
 
     def _ask_companion(self, question: str) -> None:
         if not self._companion_on:
@@ -554,23 +612,87 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         log = self.query_one("#comp_log", Log)
         log.write_line(f"you> {q}")
         log.write_line("…thinking")
-        provider = str(self.query_one("#comp_provider", Select).value or "ollama")
-        self._run_companion(q, provider)
+        self._run_companion(q, self._provider)
 
-    @work(thread=True, exclusive=True)
+    @work(thread=True, exclusive=True, group="companion_ask")
     def _run_companion(self, question: str, provider: str) -> None:
         log = self.query_one("#comp_log", Log)
         try:
-            from erebus.connectors.llm import LLMConnector
             from erebus.copilot import Copilot
-            conf = getattr(self.fw, "config", {})
-            conn = LLMConnector(self.fw.vault, provider=provider, timeout=120.0,
-                                offline=bool(conf.get("offline")), tor=bool(conf.get("tor")))
-            answer = Copilot(self.fw, conn).ask(question)
+            answer = Copilot(self.fw, self._companion_connector(provider)).ask(question)
         except Exception as exc:  # noqa: BLE001 - surface any backend error in the pane
-            self.call_from_thread(log.write_line, f"[red]companion error:[/] {exc}")
+            self.call_from_thread(log.write_line, f"companion error: {exc}")
             return
         self.call_from_thread(log.write_line, f"erebus> {answer}")
+
+    # -- live suggestions under the note box (when the companion is on) ------
+    def _maybe_suggest(self) -> None:
+        """Kick a fresh suggestion unless the companion is off or one is already running."""
+        if not self._companion_on or self._suggesting:
+            return
+        self._suggesting = True
+        self.query_one("#comp_suggestions", Static).update("[dim]companion — thinking…[/]")
+        self._run_suggestion(self._provider)
+
+    @work(thread=True, group="companion_suggest")
+    def _run_suggestion(self, provider: str) -> None:
+        from rich.markup import escape
+        try:
+            from erebus.copilot import Copilot
+            tips = Copilot(self.fw, self._companion_connector(provider)).ask(
+                "In 2-4 short bullet points, what should I do next in this engagement, and "
+                "which exact Erebus module keys to run? Be brief and concrete.", max_tokens=400)
+            body = f"[b]companion[/] [dim]({provider})[/]\n" + escape(tips.strip())
+        except Exception as exc:  # noqa: BLE001 - idle, not fatal; show why
+            body = f"[dim]companion idle — {escape(str(exc))}[/]"
+
+        def show() -> None:
+            self._suggesting = False
+            self.query_one("#comp_suggestions", Static).update(body)
+        self.call_from_thread(show)
+
+    # -- notes (file a note; draft one with the companion) -------------------
+    def _file_note(self, text: str) -> None:
+        """File a note to notes.md (via the console `note` command, so it's journalled)."""
+        text = (text or "").strip()
+        if not text:
+            return
+        self.query_one("#note_input", Input).value = ""
+        self._enqueue_console(f"note {text}")
+
+    def _draft_note(self) -> None:
+        """Ask the companion to draft a note into the box for review (not auto-filed)."""
+        if not self._companion_on:
+            self.query_one("#comp_suggestions", Static).update(
+                "[yellow]turn the companion on first[/] to draft a note")
+            return
+        self.query_one("#comp_suggestions", Static).update("[dim]drafting a note…[/]")
+        self._run_draft_note(self._provider)
+
+    @work(thread=True, exclusive=True, group="companion_ask")
+    def _run_draft_note(self, provider: str) -> None:
+        from rich.markup import escape
+        try:
+            from erebus.copilot import Copilot
+            draft = Copilot(self.fw, self._companion_connector(provider)).ask(
+                "Draft ONE concise engagement note (one line) capturing the single most "
+                "important current finding or next step, to paste into notes.md. Output only "
+                "the note text — no preamble, no bullet, no quotes.", max_tokens=200)
+        except Exception as exc:  # noqa: BLE001
+            self.call_from_thread(
+                self.query_one("#comp_suggestions", Static).update,
+                f"[red]draft failed:[/] {escape(str(exc))}")
+            return
+        one = next((ln.strip() for ln in draft.splitlines() if ln.strip()), "")[:400]
+
+        def apply() -> None:
+            box = self.query_one("#note_input", Input)
+            box.value = one
+            box.cursor_position = len(one)
+            box.focus()
+            self.query_one("#comp_suggestions", Static).update(
+                "[dim]drafted a note below — edit and press Enter to file it[/]")
+        self.call_from_thread(apply)
 
     def action_submission(self) -> None:
         if self.query_one(TabbedContent).active != "tab_findings":
@@ -662,10 +784,18 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
             self._ask_companion(event.value)
         elif event.input.id == "console_cmd":
             self._run_console(event.value)
+        elif event.input.id == "note_input":
+            self._file_note(event.value)
+        elif event.input.id == "comp_cmd":
+            self._companion_cmd = (event.value or "").strip() or _DEFAULT_COMPANION_CMD
+            self._persist()
+            self.query_one("#comp_hint", Static).update(self._companion_hint())
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "comp_suggest":
             self._ask_companion("")
+        elif event.button.id == "note_suggest":
+            self._draft_note()
         elif event.button.id == "scope_load":
             self._load_scope_path(self.query_one("#scope_path", Input).value)
         elif event.button.id == "upd_check":

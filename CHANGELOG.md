@@ -5,6 +5,18 @@ this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 ### Added
+- **Notes box + a companion that keeps suggesting, backed by a local command.** The console
+  now has a **note box under the command** — type an observation, press Enter, and it's filed
+  to `notes.md` (via the `note` command, so it's journalled into the engagement report). A
+  **✎ draft** button asks the companion to draft a one-line note into the box for you to edit
+  and file. The **companion** gained a `command` backend (now the default): instead of calling
+  an LLM API, it pipes the engagement snapshot to a **local command you configure** (e.g.
+  `claude -p`) and shows the reply — nothing leaves the box unless that command sends it, and
+  no API key lives in Erebus (`CommandConnector`, same `complete()` surface as `LLMConnector`,
+  so the read-only `Copilot` is unchanged). When the companion is **on**, it refreshes
+  **next-step suggestions under the note box after every console command** (guarded so runs
+  can't pile up) — the in-tool version of running an engagement with an assistant alongside.
+  ollama/anthropic/openai remain available; the provider and command are saved in `tui.json`.
 - **TUI polish — colour-coded console, tab shortcuts, and paste that works in Termius.**
   Three cockpit quality-of-life fixes: (1) the Console pane now colours each line by its
   CLI prefix — `[+]` hits green, `[*]` progress cyan, `[-]`/errors red, `[!]` warnings
