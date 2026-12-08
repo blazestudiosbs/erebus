@@ -4,6 +4,15 @@ All notable changes to Erebus. Format based on [Keep a Changelog](https://keepac
 this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
+### Fixed
+- **`erebus tui` now persists by default.** The cockpit's `--store` defaulted to `:memory:`,
+  so opening it with `erebus tui` (e.g. `docker exec … erebus tui`, as the deploy docs show)
+  ran on an in-memory datastore — every job, finding and operation was dropped when the TUI
+  closed, even though the deploy mounts `/data` precisely so the engagement persists. `--store`
+  now defaults to the workstation DB (`$EREBUS_HOME/lab.db`); pass `--store :memory:` for the
+  amnesic cockpit explicitly. Nothing else changes: the `rpc` server already used the
+  persistent store.
+
 ### Added
 - **Notes box + a companion that keeps suggesting, backed by a local command.** The console
   now has a **note box under the command** — type an observation, press Enter, and it's filed
