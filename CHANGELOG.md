@@ -4,6 +4,12 @@ All notable changes to Erebus. Format based on [Keep a Changelog](https://keepac
 this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
+### Changed
+- **The `deploy/erebus` launcher pins the cockpit to the `/data` volume.** `erebus` /
+  `erebus tui` now runs `erebus tui --store /data/lab.db`, so the shorthand persists job
+  history regardless of whether the running container image predates the persist-by-default
+  fix below (mirrors the launcher's existing `COLORTERM` guard for older images).
+
 ### Fixed
 - **`erebus tui` now persists by default.** The cockpit's `--store` defaulted to `:memory:`,
   so opening it with `erebus tui` (e.g. `docker exec … erebus tui`, as the deploy docs show)
