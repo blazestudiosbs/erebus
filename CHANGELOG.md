@@ -5,6 +5,16 @@ this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 ### Added
+- **Switch back to a prior operation, and a Jobs tab that can show every op.** Opening a new
+  engagement (`engagement new` / `op new`) mints a new current operation, and the Jobs/Findings
+  views and the report scope to it — so an earlier engagement's job history quietly dropped out
+  of sight with no way back. Two fixes: (1) **`op switch <id>`** (aliases `resume`/`use`)
+  re-activates a prior operation — it becomes current again and the live scope gate is **reset
+  then re-armed from that op's snapshot**, so switching engagements never widens the deny-all
+  gate; `op list` now marks the current op and prints the hint. (2) The **Jobs tab gained an
+  "all operations" toggle** (press **`a`**) with a header banner that always states the scope in
+  effect and an **op column** labelling which operation each job ran under; the console mirrors
+  it with **`jobs all`**. Your job history was never lost — it was scoped out.
 - **Notes box + a companion that keeps suggesting, backed by a local command.** The console
   now has a **note box under the command** — type an observation, press Enter, and it's filed
   to `notes.md` (via the `note` command, so it's journalled into the engagement report). A

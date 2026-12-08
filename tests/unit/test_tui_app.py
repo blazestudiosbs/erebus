@@ -341,9 +341,9 @@ def test_jobs_tab_shows_persisted_history(tmp_path, monkeypatch):
 
     rows, first = asyncio.run(drive())
     assert rows == 1
-    # columns: job · status · module · target · started · dur (status before target)
-    assert str(jid) in first[0] and "done" in first[1]
-    assert "auxiliary/scanner/portscan" in first[2] and "a.example.com" in first[3]
+    # columns: job · op · status · module · target · started · dur
+    assert str(jid) in first[0] and "hist" in first[1] and "done" in first[2]
+    assert "auxiliary/scanner/portscan" in first[3] and "a.example.com" in first[4]
     assert [repr(w.error) for w in app.workers if getattr(w, "error", None)] == []
 
 
@@ -368,8 +368,48 @@ def test_jobs_tab_truncates_long_target_so_status_stays_visible(tmp_path, monkey
             return [str(c) for c in jt.get_row_at(0)]
 
     first = asyncio.run(drive())
-    assert "done" in first[1]                       # status is the 2nd column, visible
-    assert first[3].endswith("…") and len(first[3]) <= 40   # target truncated
+    assert "done" in first[2]                       # status column, still visible
+    assert first[4].endswith("…") and len(first[4]) <= 40   # target truncated
+    assert [repr(w.error) for w in app.workers if getattr(w, "error", None)] == []
+
+
+def test_jobs_tab_toggle_shows_all_operations(tmp_path, monkeypatch):
+    # a job run under a prior op is hidden by the current-op scope; the 'a' toggle
+    # (action_jobs_scope) widens the Jobs tab to every operation, and the header
+    # always says which scope is in effect so the filter is never invisible.
+    monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
+    from erebus.core.framework import Framework
+    fw = Framework()
+    op_old = fw.op_new("recon-old")
+    old_jid = fw.store.add_job("portscan", key="auxiliary/scanner/portscan",
+                               target="old.example.com")
+    fw.store.set_job_status(old_jid, "done")
+    fw.op_new("recon-new")        # new op becomes current; the old job is scoped out
+    new_jid = fw.store.add_job("http_probe", key="auxiliary/scanner/http_probe",
+                               target="new.example.com")
+    fw.store.set_job_status(new_jid, "done")
+    app = ErebusApp(fw)
+
+    async def drive():
+        async with app.run_test() as pilot:
+            from textual.widgets import DataTable, Static, TabbedContent
+            app.query_one(TabbedContent).active = "tab_jobs"
+            await pilot.pause()
+            jt = app.query_one("#jobs_tbl", DataTable)
+            scoped = jt.row_count
+            hdr_one = str(app.query_one("#jobs_hdr", Static).render())
+            app.action_jobs_scope()            # toggle -> all operations
+            await pilot.pause()
+            all_n = jt.row_count
+            hdr_all = str(app.query_one("#jobs_hdr", Static).render())
+            targets = {str(jt.get_row_at(i)[4]) for i in range(jt.row_count)}
+            return scoped, all_n, hdr_one, hdr_all, targets
+
+    scoped, all_n, hdr_one, hdr_all, targets = asyncio.run(drive())
+    assert scoped == 1 and all_n == 2                       # one op -> both ops
+    assert "recon-new" in hdr_one and "all operations" in hdr_all
+    assert {"old.example.com", "new.example.com"} <= targets
+    assert op_old                                           # (old op id used above)
     assert [repr(w.error) for w in app.workers if getattr(w, "error", None)] == []
 
 
