@@ -359,6 +359,10 @@ class Store:
             return None
         return self._one("SELECT * FROM operations WHERE id=?", (self.current_op_id,))
 
+    def get_operation(self, op_id: int) -> sqlite3.Row | None:
+        """One operation by id (any status), or None when there is no such op."""
+        return self._one("SELECT * FROM operations WHERE id=?", (int(op_id),))
+
     def operations(self) -> list[sqlite3.Row]:
         """All operations, most recent first."""
         return self._all("SELECT * FROM operations ORDER BY id DESC")

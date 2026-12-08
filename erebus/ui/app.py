@@ -168,6 +168,8 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         Binding("c", "goto_companion", "Companion"),
         Binding("t", "goto_console", "Console"),
         Binding("g", "goto_settings", "Settings"),
+        # Jobs tab: flip between this-op history and every operation's history.
+        Binding("a", "jobs_scope", "Jobs: all/one op", show=False),
         # number keys jump straight to a tab (hidden from the footer to keep it tidy;
         # a legend lives on the Overview tab). Inactive while typing in an Input, which
         # consumes the digit, so they never fight the console.
@@ -188,6 +190,7 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         self._finding_ids: list[dict[str, Any]] = []
         self._scope_names: list[str] = []
         self._companion_on = False
+        self._jobs_all_ops = False   # Jobs tab: scope to current op (False) or all ops (True)
         self._suggesting = False     # a companion suggestion is in flight (avoid piling up)
         self._console: Any = None
         self._transcript: Any = None
@@ -261,6 +264,7 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
             with TabPane("Monitor", id="tab_monitor"):
                 yield Static(id="mon_delta", classes="panel")
             with TabPane("Jobs", id="tab_jobs"):
+                yield Static(id="jobs_hdr", classes="panel")
                 yield DataTable(id="jobs_tbl")
             with TabPane("Scopes", id="tab_scopes"):
                 yield Static(id="scope_dir", classes="panel")
@@ -305,7 +309,8 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         self.theme = self._theme_name
         for tid, cols in (("#recon_tbl", ("host", "status", "scope")),
                           ("#find_tbl", ("sev", "host", "title")),
-                          ("#jobs_tbl", ("job", "status", "module", "target", "started", "dur")),
+                          ("#jobs_tbl",
+                           ("job", "op", "status", "module", "target", "started", "dur")),
                           ("#scope_tbl", ("name", "type", "size"))):
             tbl = self.query_one(tid, DataTable)
             if not tbl.columns:
@@ -355,16 +360,21 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
 
         jt = self.query_one("#jobs_tbl", DataTable)
         jt.clear()
-        for j in tui.job_rows(self.fw):
+        job_rows = tui.job_rows(self.fw, all_ops=self._jobs_all_ops)
+        for j in job_rows:
             status = str(j["status"])
             colour = _JOB_STATUS_COLOUR.get(status, "white")
-            # status first (always visible); truncate the target so a long multi-host
+            # status visible early; truncate the op tag and target so a long multi-host
             # RHOSTS list can't push status/started/dur off the right edge.
+            op = str(j["op"])
+            if len(op) > 14:
+                op = op[:13] + "…"
             tgt = str(j["target"])
             if len(tgt) > 40:
                 tgt = tgt[:39] + "…"
-            jt.add_row(str(j["id"]), f"[{colour}]{status}[/]", j["module"],
+            jt.add_row(str(j["id"]), op, f"[{colour}]{status}[/]", j["module"],
                        tgt, j["started"], j["dur"])
+        self.query_one("#jobs_hdr", Static).update(self._jobs_header(len(job_rows)))
 
         md = tui.monitor_delta(self.fw)
         if md["delta"] is None:
@@ -417,6 +427,28 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
             self.query_one(TabbedContent).active = tab_id
         except Exception:  # noqa: BLE001 - unknown/absent tab id is just ignored
             pass
+
+    def action_jobs_scope(self) -> None:
+        """Toggle the Jobs tab between this-operation history and every operation's
+        history, then jump to the tab so the change is visible. Lets you see jobs from
+        a prior engagement without ending or switching the current op."""
+        self._jobs_all_ops = not self._jobs_all_ops
+        self.action_goto_tab("tab_jobs")
+        self.refresh_data()
+
+    def _jobs_header(self, shown: int) -> str:
+        """One-line banner above the Jobs table: how many jobs, what they're scoped
+        to, and the key to flip scope (so the op filter is never invisible)."""
+        if self._jobs_all_ops:
+            scope, flip = "all operations", "scope to the current op"
+        else:
+            op = self.fw.current_op()
+            if op is not None:
+                scope = f"operation #{op['id']} ({op['codename'] or op['name']})"
+            else:
+                scope = "no operation open (untagged jobs)"
+            flip = "show every operation's jobs"
+        return f"[b]{shown}[/] job(s) · scope: [b]{scope}[/]   ·   press [b]a[/] to {flip}"
 
     # -- settings: theme (live) + layout (persisted, next launch) -----------
     def on_select_changed(self, event: Select.Changed) -> None:

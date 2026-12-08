@@ -137,6 +137,28 @@ class Framework:
         """The active operation row, or None when no operation is open."""
         return self.store.current_operation()
 
+    def op_switch(self, op_id: int) -> Any:
+        """Re-activate a prior operation: make it the current op again and re-arm the
+        live scope gate from *its* recorded snapshot. Returns the operation row, or
+        None when no operation has that id.
+
+        Views (the Jobs/Findings tabs, `jobs`, the op report) are scoped to the
+        current op, so a new engagement hides an earlier one's history; this is how
+        you switch back to it. The live scope is first cleared, then reloaded from the
+        switched-to op's snapshot, so changing engagements never widens the deny-all
+        gate (anything not in the target op's scope stays blocked)."""
+        row = self.store.get_operation(int(op_id))
+        if row is None:
+            return None
+        self.store.set_current_op(int(row["id"]))
+        self.scope.clear()
+        self._restore_op_scope()
+        self.events.publish(Event(ev.OP_START, {
+            "op": int(row["id"]), "name": row["name"],
+            "codename": row["codename"], "switched": True,
+        }))
+        return row
+
     def _restore_op_scope(self) -> None:
         """On startup, re-arm the live scope gate from the current operation's recorded
         snapshot. The operation persists across restarts but the in-memory ``Scope()``
