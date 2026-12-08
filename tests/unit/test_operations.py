@@ -662,3 +662,111 @@ def test_console_jobs_empty_message(capsys):
     capsys.readouterr()
     con.do_jobs("")
     assert "no jobs yet" in capsys.readouterr().out
+
+
+# ---- op switch: re-activate a prior operation ----------------------------
+
+def test_store_get_operation_by_id() -> None:
+    st = Store()
+    oid = st.create_operation("x", codename="X")
+    assert st.get_operation(oid)["codename"] == "X"
+    assert st.get_operation(99999) is None
+
+
+def test_op_switch_reactivates_and_rearms_scope(tmp_path) -> None:
+    """Switching to a prior op makes it current again and reloads *its* scope
+    snapshot — the gate is reset first, so a switch never widens it."""
+    from erebus.core.scope import ScopeError
+
+    fw = Framework(store_path=str(tmp_path / "s.db"))
+    op_a = fw.op_new("A")
+    fw.scope.allow("*.a.example")
+    fw.sync_op_scope()
+    fw.scope.clear()                      # a fresh engagement loads its own scope
+    fw.op_new("B")
+    fw.scope.allow("*.b.example")
+    fw.sync_op_scope()
+    fw.scope.check(["x.b.example"])       # B is current
+    with pytest.raises(ScopeError):
+        fw.scope.check(["x.a.example"])
+
+    row = fw.op_switch(op_a)
+    assert row is not None and int(row["id"]) == op_a
+    assert int(fw.current_op()["id"]) == op_a
+    fw.scope.check(["x.a.example"])       # A's scope re-armed
+    with pytest.raises(ScopeError):
+        fw.scope.check(["x.b.example"])   # B's scope dropped (not merged in)
+
+
+def test_op_switch_unknown_id_is_a_noop() -> None:
+    fw = Framework()
+    op = fw.op_new("only")
+    assert fw.op_switch(99999) is None
+    assert int(fw.current_op()["id"]) == op   # current op unchanged
+
+
+def test_op_switch_publishes_event() -> None:
+    fw = Framework()
+    op_a = fw.op_new("A")
+    fw.op_new("B")
+    seen: list[Event] = []
+    fw.events.subscribe(ev.OP_START, seen.append)
+    fw.op_switch(op_a)
+    assert seen and seen[-1].data["op"] == op_a and seen[-1].data.get("switched") is True
+
+
+def test_job_rows_scope_follows_current_op_and_all_ops_override() -> None:
+    from erebus.ui import tui
+
+    fw = Framework()
+    op_a = fw.op_new("A")
+    ja = fw.store.add_job("portscan", key="auxiliary/scanner/portscan", target="a.example")
+    fw.store.set_job_status(ja, "done")
+    fw.op_new("B")
+    jb = fw.store.add_job("http_probe", key="auxiliary/scanner/http_probe", target="b.example")
+    fw.store.set_job_status(jb, "done")
+
+    assert [r["id"] for r in tui.job_rows(fw)] == [jb]           # scoped to current op B
+    allrows = tui.job_rows(fw, all_ops=True)
+    assert {r["id"] for r in allrows} == {ja, jb}               # every op
+    tag = {r["id"]: r["op"] for r in allrows}
+    assert tag[ja] == "A" and tag[jb] == "B"                    # op column labels each
+    fw.op_switch(op_a)
+    assert [r["id"] for r in tui.job_rows(fw)] == [ja]          # switch brings A back
+
+
+def test_console_op_switch(capsys):
+    con = _console()
+    con.do_op("new first")
+    con.do_op("new second")                 # #2 current
+    capsys.readouterr()
+    con.do_op("list")
+    out = capsys.readouterr().out
+    assert "current" in out                 # the active op is marked
+    con.do_op("switch 1")
+    assert "switched to operation #1" in capsys.readouterr().out
+    assert con.fw.store.current_op_id == 1
+    con.do_op("switch 99")
+    assert "no operation #99" in capsys.readouterr().out
+    con.do_op("switch")
+    assert "usage: op switch" in capsys.readouterr().out
+
+
+def test_console_jobs_all_lists_every_op(capsys):
+    con = _console()
+    con.do_op("new one")
+    j1 = con.fw.store.add_job("portscan", key="auxiliary/scanner/portscan",
+                              target="a.example.com")
+    con.fw.store.set_job_status(j1, "done")
+    con.do_op("new two")
+    j2 = con.fw.store.add_job("http_probe", key="auxiliary/scanner/http_probe",
+                              target="b.example.com")
+    con.fw.store.set_job_status(j2, "done")
+    capsys.readouterr()
+    con.do_jobs("")                          # scoped to current op "two"
+    scoped = capsys.readouterr().out
+    assert "b.example.com" in scoped and "a.example.com" not in scoped
+    con.do_jobs("all")                       # every operation
+    allout = capsys.readouterr().out
+    assert "a.example.com" in allout and "b.example.com" in allout
+    assert "all operations" in allout

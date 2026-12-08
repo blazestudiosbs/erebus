@@ -538,7 +538,7 @@ class EreConsole(cmd.Cmd):
 
     def do_op(self, arg: str) -> None:
         """op [status] | op new <name> [codename] | op end | op list
-           op artifact <kind> <description> | op teardown [confirm]
+           op switch <id> | op artifact <kind> <description> | op teardown [confirm]
            op archive <path> | op report <out> | op report <archive> <out>
         Wrap work as a named operation; new records are tagged to it."""
         parts = shlex.split(arg)
@@ -575,7 +575,23 @@ class EreConsole(cmd.Cmd):
             for o in ops:
                 mark = col("●", "good") if o["status"] == "active" else col("○", "dim")
                 tag = o["codename"] or o["name"]
-                print(f"  {mark} #{o['id']:<3} {tag:24} {o['status']}")
+                cur = col("  ← current", "accent") if o["id"] == self.fw.store.current_op_id else ""
+                print(f"  {mark} #{o['id']:<3} {tag:24} {o['status']}{cur}")
+            print(col("  switch back to one with: op switch <id>", "dim"))
+            return
+
+        if verb in ("switch", "resume", "use"):
+            ref = parts[1].lstrip("#") if len(parts) > 1 else ""
+            if not ref.isdigit():
+                print("usage: op switch <id>   (see the ids in: op list)")
+                return
+            row = self.fw.op_switch(int(ref))
+            if row is None:
+                print(col(f"  no operation #{ref} — see `op list`", "error"))
+                return
+            tag = row["codename"] or row["name"]
+            print(col(f"[+] switched to operation #{row['id']} '{tag}' — scope re-armed; "
+                      f"jobs/findings/report now scoped to it", "good"))
             return
 
         if verb == "artifact":
@@ -669,8 +685,8 @@ class EreConsole(cmd.Cmd):
             return
 
         print("usage: op [status | new <name> [codename] | end | list | "
-              "artifact <kind> <descr> | teardown [confirm] | archive <path> | "
-              "report <out> | report <archive> <out>]")
+              "switch <id> | artifact <kind> <descr> | teardown [confirm] | "
+              "archive <path> | report <out> | report <archive> <out>]")
 
     def do_scope(self, arg: str) -> None:
         """scope [show | allow <cidr> | load <file> | import <h1-scope-file>].
@@ -851,19 +867,25 @@ class EreConsole(cmd.Cmd):
             print(f"  {r['host']:18} {r['severity']:8} {r['title']}")
 
     def do_jobs(self, arg: str) -> None:
-        """jobs  — this engagement's job history, newest first (from the store,
-        so completed/failed/interrupted runs show too, not just what's running)."""
+        """jobs [all]  — this engagement's job history, newest first (from the store,
+        so completed/failed/interrupted runs show too, not just what's running).
+        `jobs all` ignores the op filter and lists every operation's jobs (the op
+        each ran under is shown), so history from a prior engagement is visible."""
         from .ui import tui
-        rows = tui.job_rows(self.fw)
+        all_ops = arg.strip().lower() in ("all", "-a", "--all")
+        rows = tui.job_rows(self.fw, all_ops=all_ops)
         if not rows:
-            print(col("  (no jobs yet)", "dim"))
+            print(col("  (no jobs yet — run a module, or `jobs all` to see other ops)"
+                      if not all_ops else "  (no jobs recorded yet)", "dim"))
             return
+        print(col(f"  job history — {'all operations' if all_ops else 'this operation'}"
+                  f" ({len(rows)})", "accent"))
         key = {"running": "info", "done": "good", "error": "error",
                "interrupted": "warn", "queued": "dim"}
         for r in rows:
             status = col(f"{r['status']:11}", key.get(r["status"], "dim"))
-            print(f"  {r['id']:<4} {status} {r['module']:28} {r['target']:24} "
-                  f"{r['started']:12} {r['dur']}")
+            print(f"  {r['id']:<4} {status} {str(r['op']):14} {r['module']:28} "
+                  f"{r['target']:24} {r['started']:12} {r['dur']}")
 
     def _scope_asset_for(self, host: str) -> str:
         """The in-scope rule that covers ``host`` (so an H1 report names the listed

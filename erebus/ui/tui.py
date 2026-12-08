@@ -94,21 +94,35 @@ def _job_ts(epoch: Any) -> str:
         return ""
 
 
-def job_rows(framework: Any, limit: int = 200) -> list[dict[str, Any]]:
-    """Persisted job history for the active engagement, most-recent-first.
+def _op_tags(store: Any) -> dict[int, str]:
+    """id -> short label (codename, else name) for every operation, for the Jobs
+    tab's op column. Empty when the store has no operations to list."""
+    tags: dict[int, str] = {}
+    for o in store.operations():
+        tags[o["id"]] = str(o["codename"] or o["name"] or o["id"])
+    return tags
+
+
+def job_rows(framework: Any, limit: int = 200,
+             all_ops: bool = False) -> list[dict[str, Any]]:
+    """Persisted job history, most-recent-first.
 
     Reads the *store* (the jobs table on /data), not the live thread list, so
     completed / failed / interrupted jobs survive restarts and show here — the
-    tab is a history, not just what happens to be running right now. Scoped to
-    the current op when one is active (matching the report), else shows all.
+    tab is a history, not just what happens to be running right now. By default
+    it is scoped to the current op (matching the report), so a job run under a
+    different engagement is hidden until you switch to that op or pass
+    ``all_ops=True`` (the Jobs tab's "all operations" toggle / `jobs all`).
     Jobs still running in this process are relabelled 'running' live.
     """
     store = framework.store
     op_id = getattr(store, "current_op_id", None)
     live = set(framework.jobs())                     # ids running in THIS process
+    tags = _op_tags(store)
     out: list[dict[str, Any]] = []
     for r in store.jobs():                            # already ORDER BY id DESC
-        if op_id is not None and r["op_id"] != op_id:
+        rop = r["op_id"]
+        if not all_ops and op_id is not None and rop != op_id:
             continue
         jid = r["id"]
         status = "running" if jid in live else (str(r["status"] or "") or "?")
@@ -121,6 +135,7 @@ def job_rows(framework: Any, limit: int = 200) -> list[dict[str, Any]]:
             dur = ""
         out.append({
             "id": jid,
+            "op": (tags.get(rop, f"#{rop}") if rop is not None else "-"),
             "module": str(r["key"] or r["module"] or ""),
             "target": str(r["target"] or ""),
             "status": status,
