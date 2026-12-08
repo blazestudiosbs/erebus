@@ -4,7 +4,8 @@
 # never have to remember the `docker exec` incantation. Install it once (see
 # deploy/DEPLOY.md) and then just type:
 #
-#   erebus            open the Textual cockpit (auto-starts the container)
+#   erebus            open the Textual cockpit (auto-starts the container; the
+#                     cockpit persists to the /data volume, so job history survives)
 #   erebus console    open the plain command-line console instead
 #   erebus up         (re)create the container from docker-compose.yml
 #   erebus rebuild    rebuild the image from the current checkout, then up
@@ -37,7 +38,10 @@ _ensure_up() {
 _in() { docker exec -it -e COLORTERM=truecolor "$CONTAINER" "$@"; }
 
 case "${1:-tui}" in
-  tui|"")        _ensure_up; exec docker exec -it -e COLORTERM=truecolor "$CONTAINER" erebus tui ;;
+  # pin --store to the /data volume so the cockpit's jobs/findings/ops persist. The
+  # in-container `erebus tui` already defaults to this, but passing it explicitly also
+  # covers an older image that predates that default (same guard as COLORTERM above).
+  tui|"")        _ensure_up; exec docker exec -it -e COLORTERM=truecolor "$CONTAINER" erebus tui --store /data/lab.db ;;
   console|cli)   shift; _ensure_up; exec _in erebus console "$@" ;;
   up)            _compose up -d ;;
   rebuild)       _compose build && _compose up -d ;;
