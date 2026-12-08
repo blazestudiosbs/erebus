@@ -255,9 +255,15 @@ def _fuzz(args: argparse.Namespace) -> int:
 
 def _tui(args: argparse.Namespace) -> int:
     """Launch the terminal cockpit: the Textual app when available, else curses."""
+    from .core.datastore import default_store_path
     from .core.framework import Framework
 
-    fw = Framework(store_path=args.store)
+    # Persist by default: no --store means the workstation DB ($EREBUS_HOME/lab.db),
+    # so an engagement run in the cockpit survives closing it. ':memory:' (passed
+    # explicitly) is the opt-in amnesic mode. Historically this defaulted to
+    # ':memory:', which silently dropped every job/finding/op when the TUI exited.
+    store = args.store or default_store_path()
+    fw = Framework(store_path=store)
     if not getattr(args, "classic", False):
         try:
             from .ui.app import run as run_app
@@ -531,7 +537,9 @@ def main() -> None:
 
     tui = sub.add_parser("tui",
                          help="live terminal cockpit (Textual; falls back to curses)")
-    tui.add_argument("--store", default=":memory:", help="framework datastore to view")
+    tui.add_argument("--store", default=None,
+                     help="framework datastore (default: $EREBUS_HOME/lab.db, which "
+                          "persists; pass ':memory:' for an amnesic cockpit)")
     tui.add_argument("--classic", action="store_true",
                      help="force the minimal stdlib-curses cockpit (no textual)")
 
