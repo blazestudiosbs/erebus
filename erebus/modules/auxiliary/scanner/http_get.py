@@ -7,6 +7,11 @@ page, a leaked config — instead of opening a browser. Read-only: one GET per h
 body truncated to ``MAXBYTES`` (hard-capped), shown inline and stored as evidence
 (when an evidence store is configured). It never follows redirects into new hosts and
 is gated like every other scan (RHOSTS is scope-checked before it runs).
+
+When the response is a redirect or an auth challenge it surfaces the ``Location`` /
+``WWW-Authenticate`` header (and the session-cookie *name*, value redacted) so you can
+see where a login portal sends you, and what signs you in, without following the hop —
+the single lowest-footprint way to map an identity surface.
 """
 from __future__ import annotations
 
@@ -38,6 +43,45 @@ def decode_body(body: bytes, headers: dict) -> str:
         return body.decode(_charset_of(headers), "replace")
     except (LookupError, TypeError):
         return body.decode("utf-8", "replace")
+
+
+_COOKIE_ATTRS = frozenset({"expires", "path", "domain", "secure", "httponly",
+                           "samesite", "max-age"})
+
+
+def _first_cookie_name(raw: str) -> str:
+    """The name of the first ``Set-Cookie`` pair. The value is never parsed, shown or
+    stored — only the name, which is what fingerprints the stack (``AUTH_SESSION_ID``,
+    ``KEYCLOAK_SESSION``, ``connect.sid``, ``__Host-session`` …)."""
+    name = raw.split("=", 1)[0].strip()
+    return name if name and name.lower() not in _COOKIE_ATTRS else ""
+
+
+def notable_headers(status: int, headers: dict) -> list[str]:
+    """Identity-recon-relevant response headers, formatted for inline display: the
+    redirect target (on a 3xx), the auth challenge, and the session-cookie *name*
+    (value redacted). Returns the lines to print; empty when none apply."""
+    def h(*names: str) -> str:
+        for n in names:
+            v = headers.get(n)
+            if v:
+                return str(v)
+        return ""
+
+    out: list[str] = []
+    if 300 <= status < 400:
+        loc = h("Location", "location")
+        if loc:
+            out.append(f"-> Location: {loc}")
+    chal = h("WWW-Authenticate", "www-authenticate")
+    if chal:
+        out.append(f"-> WWW-Authenticate: {chal}")
+    cookie = h("Set-Cookie", "set-cookie")
+    if cookie:
+        name = _first_cookie_name(cookie)
+        if name:
+            out.append(f"-> Set-Cookie: {name}=... (value redacted)")
+    return out
 
 
 class HttpGet(Auxiliary):
@@ -92,6 +136,8 @@ class HttpGet(Auxiliary):
                 ctype = str(headers.get("Content-Type") or headers.get("content-type") or "")
                 self.good(f"{status}  {url}  "
                           + "  ".join(x for x in (ctype, server, f"{len(body)}B") if x))
+                for line in notable_headers(status, headers):
+                    self.info_("  " + line[:_SHOW_COLS])
                 text = decode_body(body, headers).strip()
                 if text:
                     self.info_("--- body ---")
