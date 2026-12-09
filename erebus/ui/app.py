@@ -246,6 +246,7 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
             yield Input(placeholder="note — an observation; Enter files it to notes.md",
                         id="note_input")
             yield Button("✎ draft", id="note_suggest", classes="act")
+            yield Button("📋 copy", id="console_copy", classes="act")
         yield Static(id="comp_suggestions", classes="panel")
 
     def _compose_tabs(self, console_tab: bool) -> ComposeResult:
@@ -871,6 +872,8 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
             self._ask_companion("")
         elif event.button.id == "note_suggest":
             self._draft_note()
+        elif event.button.id == "console_copy":
+            self.action_copy_console("last")
         elif event.button.id == "scope_load":
             self._load_scope_path(self.query_one("#scope_path", Input).value)
         elif event.button.id == "upd_check":

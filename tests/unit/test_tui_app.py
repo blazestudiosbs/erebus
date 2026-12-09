@@ -324,6 +324,31 @@ def test_ctrl_y_copies_last_console_output_to_clipboard(tmp_path, monkeypatch):
     assert [repr(w.error) for w in app.workers if getattr(w, "error", None)] == []
 
 
+def test_copy_button_copies_last_output(tmp_path, monkeypatch):
+    # the console panel's 📋 copy button copies the last output (same as ctrl+y),
+    # which works regardless of focus/terminal unlike a key chord
+    monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
+    from textual.widgets import Button
+
+    from erebus.core.framework import Framework
+    app = ErebusApp(Framework())
+
+    async def drive():
+        async with app.run_test() as pilot:
+            app._run_console("scope allow *.a.example.com")
+            await pilot.pause(0.3)
+            app._run_console("scope show")
+            await pilot.pause(0.3)
+            btn = app.query_one("#console_copy", Button)
+            app.on_button_pressed(Button.Pressed(btn))     # click the copy button
+            return app.clipboard
+
+    clip = asyncio.run(drive())
+    assert "erebus > scope show" in clip and "*.a.example.com" in clip
+    assert "erebus > scope allow *.a.example.com" not in clip   # just the last block
+    assert [repr(w.error) for w in app.workers if getattr(w, "error", None)] == []
+
+
 def test_copy_console_when_empty_notifies_and_copies_nothing(tmp_path, monkeypatch):
     monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
     from erebus.core.framework import Framework
