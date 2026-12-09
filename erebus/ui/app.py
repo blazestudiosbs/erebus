@@ -43,6 +43,7 @@ from textual.widgets import (
 
 from erebus.lib import scopes as scopelib
 from erebus.lib import updater
+from erebus.lib.version import badge as version_badge
 from erebus.ui import tui
 
 _SEV = ("critical", "high", "medium", "low", "info")
@@ -341,7 +342,7 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         gate = "[green]gate ON[/]" if ov["gate_on"] else "[yellow]gate off[/]"
         opname = f"op #{op['id']} {op['name']}" if op else "no engagement"
         self.query_one("#statusbar", Static).update(
-            f"EREBUS · {opname} · {gate} · {ov['rules']} rules · "
+            f"EREBUS {version_badge()} · {opname} · {gate} · {ov['rules']} rules · "
             f"{ov['hosts']} hosts · {ov['findings']} findings")
         labels = {"hosts": ov["hosts"], "services": ov["services"],
                   "critical": ov["severity"]["critical"], "high": ov["severity"]["high"],

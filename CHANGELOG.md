@@ -5,6 +5,16 @@ this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 ### Added
+- **A build stamp, so you can tell which build a node is running.** `erebus.__version__`
+  is a static `0.1.0` that never moved, so after an `erebus rebuild` there was no way to
+  confirm the new code was actually live. The image is now stamped at build time with the
+  git short SHA + build timestamp (`EREBUS_BUILD` / `EREBUS_BUILT_AT`, injected by the
+  launcher/compose), surfaced in the **cockpit header** (`EREBUS 0.1.0 (a1b2c3d) · …`) and
+  by **`erebus --version`** (`erebus 0.1.0 (build a1b2c3d, <time>)`); an unstamped checkout
+  reports `dev`. And **`erebus rebuild` now pulls latest first** (fast-forward only, and only
+  when the checkout is clean — it never clobbers local edits), stamps the image, and prints
+  the build id, so a rebuild reliably picks up merged changes instead of silently rebuilding
+  the same commit.
 - **`scanner/http_get` now surfaces the redirect target and auth challenge.** A login
   portal usually answers `/` with a `302` into its IdP, but `http_get` only printed the
   status and body — so the `Location` header (where it sends you, often with the
