@@ -7,12 +7,12 @@ import sqlite3
 import sys
 from typing import Any
 
-from . import __version__
 from .console import add_console_args
 from .console import launch as console_launch
 from .intel import default_db_path
 from .intel import ingest as intel_ingest
 from .intel.db import IntelStore
+from .lib.version import version_line
 
 
 def _fmt(r: sqlite3.Row, store: IntelStore, short: bool = False) -> str:
@@ -440,7 +440,7 @@ def _draft_body(args: argparse.Namespace, tool: Any) -> str | None:
 
 def main() -> None:
     p = argparse.ArgumentParser(prog="erebus", description="Erebus security research framework")
-    p.add_argument("--version", action="version", version=f"erebus {__version__}")
+    p.add_argument("--version", action="version", version=version_line())
     sub = p.add_subparsers(dest="cmd")
     consolep = sub.add_parser("console", help="launch the interactive console (ereconsole)")
     add_console_args(consolep)

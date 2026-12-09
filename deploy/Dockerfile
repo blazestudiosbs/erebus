@@ -36,6 +36,15 @@ COPY pyproject.toml README.md ./
 COPY erebus ./erebus
 RUN pip install --no-cache-dir -e ".[rpc,report,intel,tui]"
 
+# Build stamp: which commit is this image? Passed by the launcher / compose at build
+# time (EREBUS_BUILD = git short SHA, EREBUS_BUILT_AT = timestamp) and surfaced by the
+# TUI header and `erebus --version`, so you can tell whether a rebuild actually landed.
+# Kept LAST so a new SHA only rebuilds this tiny layer, never the dependency install.
+ARG EREBUS_BUILD=dev
+ARG EREBUS_BUILT_AT=""
+ENV EREBUS_BUILD=$EREBUS_BUILD \
+    EREBUS_BUILT_AT=$EREBUS_BUILT_AT
+
 USER erebus
 VOLUME ["/data"]
 EXPOSE 8777

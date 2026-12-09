@@ -501,6 +501,25 @@ def test_erebus_house_theme_matches_the_mockup(tmp_path, monkeypatch):
     assert theme_now == "erebus" and registered          # default + registered on mount
 
 
+def test_statusbar_shows_version_badge(tmp_path, monkeypatch):
+    # the header carries the build stamp, so you can tell which build a node runs
+    monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
+    monkeypatch.setenv("EREBUS_BUILD", "cafe123")
+    from textual.widgets import Static
+
+    from erebus.core.framework import Framework
+    app = ErebusApp(Framework())
+
+    async def drive():
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            return str(app.query_one("#statusbar", Static).render())
+
+    bar = asyncio.run(drive())
+    assert "EREBUS" in bar and "cafe123" in bar     # version badge is in the header
+    assert [repr(w.error) for w in app.workers if getattr(w, "error", None)] == []
+
+
 def test_layout_config_is_read_on_construct(tmp_path, monkeypatch):
     monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
     from erebus.ui import app as appmod

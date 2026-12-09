@@ -21,6 +21,11 @@ services:
     build:
       context: ..                      # repo root — the package lives there
       dockerfile: deploy/Dockerfile
+      args:
+        # Stamp the image with the commit it was built from (the launcher's `rebuild`
+        # exports these; default to 'dev' for a plain `docker compose build`).
+        EREBUS_BUILD: ${EREBUS_BUILD:-dev}
+        EREBUS_BUILT_AT: ${EREBUS_BUILT_AT:-}
     image: erebus:latest
     container_name: erebus
     restart: unless-stopped

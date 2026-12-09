@@ -8,7 +8,8 @@
 #                     cockpit persists to the /data volume, so job history survives)
 #   erebus console    open the plain command-line console instead
 #   erebus up         (re)create the container from docker-compose.yml
-#   erebus rebuild    rebuild the image from the current checkout, then up
+#   erebus rebuild    pull latest (if the checkout is clean), rebuild the image with a
+#                     build stamp, then up — relaunch the cockpit to load the new build
 #   erebus logs       follow the container logs
 #   erebus stop       stop the container (data is preserved)
 #   erebus dash       print the SSH-tunnel command for the web dashboard
@@ -37,6 +38,28 @@ _ensure_up() {
 
 _in() { docker exec -it -e COLORTERM=truecolor "$CONTAINER" "$@"; }
 
+# Rebuild the image and restart the node. Pulls the latest code first when this is a
+# clean git checkout (never clobbers local edits — it skips the pull and builds what's
+# on disk), and stamps the image with the commit SHA + build time so `erebus --version`
+# and the cockpit header show which build is running.
+_rebuild() {
+  local root sha at
+  root="$(cd "$HERE/.." && pwd)"
+  if git -C "$root" rev-parse --git-dir >/dev/null 2>&1; then
+    if [ -n "$(git -C "$root" status --porcelain)" ]; then
+      echo "local changes present — building the current checkout (not pulling)"
+    else
+      echo "pulling latest…"
+      git -C "$root" pull --ff-only || echo "pull skipped (not a fast-forward) — building current checkout"
+    fi
+  fi
+  sha="$(git -C "$root" rev-parse --short HEAD 2>/dev/null || echo dev)"
+  at="$(date -u +%Y-%m-%dT%H:%MZ)"
+  EREBUS_BUILD="$sha" EREBUS_BUILT_AT="$at" _compose build && _compose up -d
+  echo "rebuilt erebus @ $sha ($at)"
+  echo "quit the cockpit (press q) and reopen it (erebus) to load this build"
+}
+
 case "${1:-tui}" in
   # pin --store to the /data volume so the cockpit's jobs/findings/ops persist. The
   # in-container `erebus tui` already defaults to this, but passing it explicitly also
@@ -44,7 +67,7 @@ case "${1:-tui}" in
   tui|"")        _ensure_up; exec docker exec -it -e COLORTERM=truecolor "$CONTAINER" erebus tui --store /data/lab.db ;;
   console|cli)   shift; _ensure_up; exec _in erebus console "$@" ;;
   up)            _compose up -d ;;
-  rebuild)       _compose build && _compose up -d ;;
+  rebuild)       _rebuild ;;
   logs)          _compose logs -f --tail=100 ;;
   stop)          docker stop "$CONTAINER" ;;            # data volume preserved
   exec)          shift; _ensure_up; exec _in "$@" ;;
