@@ -188,6 +188,26 @@ def split_paste(existing: str, pasted: str) -> tuple[list[str], str]:
     return [p for p in complete if p], parts[-1]
 
 
+def console_copy_text(lines: list[str], scope: str = "last") -> str:
+    """Join console-pane lines for copy-to-clipboard.
+
+    ``scope="all"`` returns the whole pane; ``scope="last"`` returns just the most
+    recent command and its output — from the last echoed ``erebus > `` line to the
+    end — which is the usual "run a sweep, copy the result back" need. Returns "" when
+    there is nothing to copy (so the caller can say so instead of copying an empty
+    clipboard).
+    """
+    if not lines:
+        return ""
+    if scope == "all":
+        return "\n".join(lines)
+    start = 0
+    for i, line in enumerate(lines):
+        if line.lstrip().startswith("erebus >"):
+            start = i
+    return "\n".join(lines[start:])
+
+
 def monitor_delta(framework: Any) -> dict[str, Any]:
     """The last recon-diff between the two most recent snapshots (for Monitor)."""
     from erebus.lib import recondiff

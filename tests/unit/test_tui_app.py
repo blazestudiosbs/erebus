@@ -295,6 +295,49 @@ def test_singleline_paste_inserts_once(tmp_path, monkeypatch):
     assert asyncio.run(drive()) == "use auxiliary/scanner/http_get"   # once, not doubled
 
 
+def test_ctrl_y_copies_last_console_output_to_clipboard(tmp_path, monkeypatch):
+    # the counterpart to pasting a block in: copy the last command's output OUT to the
+    # clipboard (OSC 52), for terminals where you can't select text off the alt-screen.
+    monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
+    from erebus.core.framework import Framework
+    app = ErebusApp(Framework())
+
+    async def drive():
+        async with app.run_test() as pilot:
+            app._run_console("scope allow *.a.example.com")
+            await pilot.pause(0.3)
+            app._run_console("scope show")                 # most recent block
+            await pilot.pause(0.3)
+            app.action_copy_console("last")
+            last = app.clipboard
+            app.action_copy_console("all")
+            allc = app.clipboard
+            return last, allc
+
+    last, allc = asyncio.run(drive())
+    # last block = the `scope show` command and its output, not the earlier `allow`
+    assert "erebus > scope show" in last
+    assert "*.a.example.com" in last                       # scope show listed the rule
+    assert "erebus > scope allow *.a.example.com" not in last
+    # copy-all includes both command echoes
+    assert "erebus > scope allow *.a.example.com" in allc and "erebus > scope show" in allc
+    assert [repr(w.error) for w in app.workers if getattr(w, "error", None)] == []
+
+
+def test_copy_console_when_empty_notifies_and_copies_nothing(tmp_path, monkeypatch):
+    monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
+    from erebus.core.framework import Framework
+    app = ErebusApp(Framework())
+
+    async def drive():
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            app.action_copy_console("last")                # nothing run yet
+            return app.clipboard
+
+    assert asyncio.run(drive()) == ""                      # clipboard untouched
+
+
 def test_settings_theme_live_and_layout_persisted(tmp_path, monkeypatch):
     monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
     from textual.widgets import Select

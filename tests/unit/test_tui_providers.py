@@ -99,6 +99,25 @@ def test_split_paste_combines_existing_box_and_normalises_crlf():
     assert complete == ["use mod", "set PORT 443"] and remainder == ""
 
 
+def test_console_copy_text_last_block_is_the_most_recent_command():
+    lines = [
+        "erebus > scope show", "  *.example.com",
+        "erebus > run", "[+] 200  https://id.example.com  Sign in", "[*] done",
+    ]
+    # "last" copies from the most recent `erebus >` echo to the end
+    assert tui.console_copy_text(lines, "last") == (
+        "erebus > run\n[+] 200  https://id.example.com  Sign in\n[*] done")
+    # "all" copies the whole pane
+    assert tui.console_copy_text(lines, "all") == "\n".join(lines)
+
+
+def test_console_copy_text_handles_empty_and_no_command_echo():
+    assert tui.console_copy_text([], "last") == ""
+    assert tui.console_copy_text([], "all") == ""
+    # no `erebus >` line yet (e.g. only banner/status): fall back to the whole pane
+    assert tui.console_copy_text(["[*] banner", "[*] ready"], "last") == "[*] banner\n[*] ready"
+
+
 def test_monitor_delta_needs_two_snapshots():
     fw = _seed()
     assert tui.monitor_delta(fw)["delta"] is None       # zero snapshots

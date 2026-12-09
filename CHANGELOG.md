@@ -14,6 +14,13 @@ this project uses [Semantic Versioning](https://semver.org).
   cookie **value is never parsed, shown or stored** — only the name. This is the
   lowest-footprint way to map an identity surface: one GET reveals the hop instead of
   guessing login paths. Still read-only and never follows the redirect.
+- **Copy console output out of the cockpit (`ctrl+y`).** The cockpit already fixes
+  pasting a block of commands *in* (multi-line paste runs each line); this adds the other
+  direction — `ctrl+y` copies the **last command's output**, and `ctrl+shift+y` the whole
+  console, to your clipboard over OSC 52. That works even in a terminal like Termius where
+  you can't select text off the app's alternate screen, so the "run a sweep, copy the
+  result" loop no longer needs a shell-side `docker exec` workaround. The shortcut bubbles
+  up even while the command box is focused, and a toast confirms how much was copied.
 
 ### Changed
 - **The `deploy/erebus` launcher pins the cockpit to the `/data` volume.** `erebus` /
