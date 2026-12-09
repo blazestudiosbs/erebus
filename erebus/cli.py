@@ -302,6 +302,7 @@ def _update(args: argparse.Namespace) -> int:
         st = updater.check()
         if not st["is_git"]:
             print(f"error: {st['error']}")
+            print(updater.NOT_GIT_HINT)
             return 2
         print(f"[update] {updater.summary_line(st)} (on {st['current']})")
         for c in st["commits"]:
@@ -312,6 +313,8 @@ def _update(args: argparse.Namespace) -> int:
                              on_log=lambda m: print(f"[update] {m}"))
     if not res["ok"]:
         print(f"error: {res['error']}")
+        if updater.repo_root() is None:
+            print(updater.NOT_GIT_HINT)
         return 1 if res["error"].startswith("pull failed") else 2
     return 0
 

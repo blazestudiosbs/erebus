@@ -843,11 +843,28 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
     @work(thread=True, exclusive=True)
     def _check_update(self) -> None:
         st = updater.check()
+        if not st.get("is_git"):
+            # e.g. the Docker image (no .git) — in-place update can't work here, so
+            # say how to update (rebuild on the host) and disable the dead buttons
+            # instead of letting the button fail with a bare error.
+            self.call_from_thread(self._set_update_unavailable)
+            return
         text = f"[b]{updater.summary_line(st)}[/]  (on {st.get('current') or '?'})"
         if st.get("commits"):
             text += "\n\npending:\n" + "\n".join(
                 f"  {c['sha']}  {c['subject']}" for c in st["commits"])
         self.call_from_thread(self.query_one("#upd_status", Static).update, text)
+
+    def _set_update_unavailable(self) -> None:
+        """Render the rebuild-on-the-host guidance and grey out the update buttons
+        (runs on the app thread, via call_from_thread)."""
+        self.query_one("#upd_status", Static).update(
+            "[b]in-place update unavailable[/]\n\n" + updater.NOT_GIT_HINT)
+        for bid in ("upd_apply", "upd_check"):
+            try:
+                self.query_one(f"#{bid}", Button).disabled = True
+            except Exception:  # noqa: BLE001 - button absent in some layout is fine
+                pass
 
     @work(thread=True, exclusive=True)
     def _apply_update(self) -> None:
@@ -859,6 +876,10 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         res = updater.run_update(on_log=to_log)
         if not res["ok"]:
             self.call_from_thread(log.write_line, f"FAILED: {res['error']}")
+            if updater.repo_root() is None:
+                for line in updater.NOT_GIT_HINT.splitlines():
+                    self.call_from_thread(log.write_line, line)
+                self.call_from_thread(self._set_update_unavailable)
         else:
             self._check_update()   # schedules a fresh worker; not call_from_thread
 

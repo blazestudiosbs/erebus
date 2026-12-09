@@ -11,6 +11,12 @@ this project uses [Semantic Versioning](https://semver.org).
   fix below (mirrors the launcher's existing `COLORTERM` guard for older images).
 
 ### Fixed
+- **The cockpit's Update tab explains itself on a container build instead of just failing.**
+  In-place update is a `git pull`, which can't work in the Docker image (it `COPY`s the code in,
+  no `.git`), so pressing *Update now* failed with a bare "not a git checkout". The Update tab
+  now detects the non-git case, shows how to update instead (`erebus rebuild` on the host), and
+  greys out the dead buttons; `erebus update`/`--check` print the same hint. (Nothing changed
+  about how updates actually happen — the Docker node is still updated by rebuilding its image.)
 - **`erebus tui` now persists by default.** The cockpit's `--store` defaulted to `:memory:`,
   so opening it with `erebus tui` (e.g. `docker exec … erebus tui`, as the deploy docs show)
   ran on an in-memory datastore — every job, finding and operation was dropped when the TUI
