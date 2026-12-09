@@ -5,6 +5,15 @@ this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 ### Added
+- **`scanner/http_get` now surfaces the redirect target and auth challenge.** A login
+  portal usually answers `/` with a `302` into its IdP, but `http_get` only printed the
+  status and body — so the `Location` header (where it sends you, often with the
+  `client_id`) was captured and then thrown away. It now prints `Location` on a 3xx,
+  `WWW-Authenticate` on an auth challenge, and the session-cookie *name* (which
+  fingerprints the stack — `AUTH_SESSION_ID`, `KEYCLOAK_SESSION`, `connect.sid` …). The
+  cookie **value is never parsed, shown or stored** — only the name. This is the
+  lowest-footprint way to map an identity surface: one GET reveals the hop instead of
+  guessing login paths. Still read-only and never follows the redirect.
 - **Copy console output out of the cockpit (`ctrl+y`).** The cockpit already fixes
   pasting a block of commands *in* (multi-line paste runs each line); this adds the other
   direction — `ctrl+y` copies the **last command's output**, and `ctrl+shift+y` the whole
