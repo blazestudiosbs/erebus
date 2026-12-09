@@ -20,6 +20,17 @@ from typing import Any, Callable
 
 _MAX_COMMITS = 20   # cap the pending-commit list we report
 
+# Shown when Erebus isn't a git/editable checkout — e.g. the Docker image, which
+# COPYs the code in rather than cloning it, so there is no .git to pull into.
+# In-place update can't work there; the node is updated by rebuilding its image on
+# the host. Kept here so the cockpit and the CLI give the same actionable guidance.
+NOT_GIT_HINT = (
+    "In-place update is unavailable: this Erebus build isn't a git checkout.\n"
+    "If this is the Docker node, update it from the HOST (not in here):\n"
+    "    erebus rebuild        # git pull + rebuild the image, then restart\n"
+    "For a bare-metal install, reinstall from a git clone (pip install -e)."
+)
+
 
 def repo_root() -> Path | None:
     """The Erebus checkout root, or None if this isn't a git/editable install."""

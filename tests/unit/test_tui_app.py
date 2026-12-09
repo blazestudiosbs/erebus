@@ -534,3 +534,31 @@ def test_companion_provider_persisted_on_change(tmp_path, monkeypatch):
 
     asyncio.run(drive())
     assert appmod._load_cfg()["companion_provider"] == "ollama"
+
+
+def test_update_tab_hints_rebuild_when_not_git(tmp_path, monkeypatch):
+    # in the Docker image there's no .git, so in-place update can't work; the Update
+    # tab must explain how to update (rebuild on the host) and disable the buttons
+    # instead of failing with a bare "not a git checkout" error.
+    monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
+    from erebus.lib import updater
+    monkeypatch.setattr(updater, "repo_root", lambda: None)
+    from erebus.core.framework import Framework
+    fw = Framework()
+    app = ErebusApp(fw)
+
+    async def drive():
+        async with app.run_test() as pilot:
+            from textual.widgets import Button, Static, TabbedContent
+            app.query_one(TabbedContent).active = "tab_update"
+            await pilot.pause()
+            await pilot.pause()
+            status = str(app.query_one("#upd_status", Static).render())
+            return (status,
+                    app.query_one("#upd_apply", Button).disabled,
+                    app.query_one("#upd_check", Button).disabled)
+
+    status, apply_disabled, check_disabled = asyncio.run(drive())
+    assert "unavailable" in status and "erebus rebuild" in status
+    assert apply_disabled and check_disabled
+    assert [repr(w.error) for w in app.workers if getattr(w, "error", None)] == []
