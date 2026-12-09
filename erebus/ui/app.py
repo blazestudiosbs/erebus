@@ -170,6 +170,8 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         Binding("g", "goto_settings", "Settings"),
         # Jobs tab: flip between this-op history and every operation's history.
         Binding("a", "jobs_scope", "Jobs: all/one op", show=False),
+        Binding("ctrl+y", "copy_console('last')", "Copy output"),
+        Binding("ctrl+shift+y", "copy_console('all')", "Copy all", show=False),
         # number keys jump straight to a tab (hidden from the footer to keep it tidy;
         # a legend lives on the Overview tab). Inactive while typing in an Input, which
         # consumes the digit, so they never fight the console.
@@ -199,6 +201,10 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         self._cmd_queue: list[str] = []
         self._cmd_lock = Lock()
         self._draining = False
+        # mirror of the console pane's text, so ctrl+y can copy it out to the user's
+        # clipboard (OSC 52) — the counterpart to pasting a block in, for terminals like
+        # Termius where you can't select-and-copy out of the app's alternate screen.
+        self._clog_lines: list[str] = []
         cfg = _load_cfg()
         self._theme_name: str = str(cfg.get("theme")) if cfg.get("theme") in _THEMES \
             else _DEFAULT_THEME
@@ -229,7 +235,8 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
                          "note <text>[/]", classes="panel")
             yield RichLog(id="console_log", highlight=False, markup=False, wrap=True)
             yield ConsoleInput(placeholder="erebus console — scope show · recon <domain> probe · "
-                        "use/set/run · note <text> · Tab completes …", id="console_cmd")
+                        "use/set/run · note <text> · Tab completes · ^Y copies output …",
+                        id="console_cmd")
             yield from self._compose_notes_row()
 
     def _compose_notes_row(self) -> ComposeResult:
@@ -254,7 +261,8 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
                                  classes="panel")
                     yield RichLog(id="console_log", highlight=False, markup=False, wrap=True)
                     yield ConsoleInput(placeholder="erebus console — run a command, Enter to run; "
-                                "Tab completes; note <text> to annotate", id="console_cmd")
+                                "Tab completes; note <text> to annotate; ^Y copies output",
+                                id="console_cmd")
                     yield from self._compose_notes_row()
             with TabPane("Recon", id="tab_recon"):
                 yield DataTable(id="recon_tbl")
@@ -487,6 +495,9 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         mis-parsed as a tag; the colour comes from the line's CLI prefix."""
         s = tui.console_style(line) if style is None else style
         self.query_one("#console_log", RichLog).write(Text(line, style=s) if s else Text(line))
+        self._clog_lines.append(line)
+        if len(self._clog_lines) > 8000:        # keep the copy buffer bounded on long sessions
+            del self._clog_lines[:1000]
 
     def _run_console(self, line: str) -> None:
         """Enter-submit: clear the box and enqueue one command."""
@@ -573,6 +584,38 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         inp = self.query_one("#console_cmd", Input)
         inp.value = remainder
         inp.cursor_position = len(remainder)
+
+    def _copy_to_clipboard(self, text: str) -> None:
+        """Put ``text`` on the user's clipboard via OSC 52 (works over SSH/Termius,
+        where you can't select text out of the app's alternate screen). Uses Textual's
+        helper when present, falling back to writing the escape ourselves on older
+        Textual (the [tui] extra pins only ``>=0.60``)."""
+        helper = getattr(super(), "copy_to_clipboard", None)
+        if callable(helper):
+            helper(text)
+            return
+        import base64
+        b64 = base64.b64encode(text.encode("utf-8", "replace")).decode("ascii")
+        driver = getattr(self, "_driver", None)
+        if driver is not None:
+            try:
+                driver.write(f"\x1b]52;c;{b64}\a")
+            except Exception:  # noqa: BLE001 - copying must never crash the cockpit
+                pass
+
+    def action_copy_console(self, scope: str = "last") -> None:
+        """Copy the console pane to the clipboard: the last command's output
+        (``ctrl+y``) or the whole session (``ctrl+shift+y``)."""
+        text = tui.console_copy_text(self._clog_lines, scope)
+        if not text.strip():
+            self.notify("Console is empty — nothing to copy yet.",
+                        severity="warning", timeout=3)
+            return
+        self._copy_to_clipboard(text)
+        n = len(text.splitlines())
+        what = "whole console" if scope == "all" else "last output"
+        self.notify(f"Copied {what} ({n} line{'s' if n != 1 else ''}) to clipboard.",
+                    timeout=3)
 
     def on_key(self, event: events.Key) -> None:
         """Tab in the console input completes a command/module/option instead of moving
