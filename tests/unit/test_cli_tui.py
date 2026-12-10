@@ -53,20 +53,60 @@ def test_tui_subcommand_store_default_is_none(monkeypatch):
     assert seen["store"] is None
 
 
+def _fake_fw(captured):
+    class FakeFW:
+        def __init__(self, store_path=None, evidence_dir=None, **_):
+            captured["store"] = store_path
+            captured["evidence_dir"] = evidence_dir
+    return FakeFW
+
+
+def _run_tui(monkeypatch, captured, **ns):
+    monkeypatch.setattr("erebus.core.framework.Framework", _fake_fw(captured))
+    import erebus.ui.app as app
+    monkeypatch.setattr(app, "run", lambda fw: None)
+    return cli._tui(SimpleNamespace(classic=False, **ns))
+
+
 def test_tui_no_store_persists_to_workstation_db(monkeypatch, tmp_path):
     # regression: `erebus tui` with no --store opens the persistent $EREBUS_HOME/lab.db,
     # not an in-memory DB that drops the engagement when the cockpit closes.
     pytest.importorskip("textual")
     monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
+    monkeypatch.delenv("EREBUS_EVIDENCE_DIR", raising=False)
     captured = {}
-
-    class FakeFW:
-        def __init__(self, store_path=None):
-            captured["store"] = store_path
-
-    monkeypatch.setattr("erebus.core.framework.Framework", FakeFW)
-    import erebus.ui.app as app
-    monkeypatch.setattr(app, "run", lambda fw: None)
-    rc = cli._tui(SimpleNamespace(store=None, classic=False))
+    rc = _run_tui(monkeypatch, captured, store=None, evidence_dir=None)
     assert rc == 0
     assert captured["store"] == str(tmp_path / "lab.db")   # persistent, honors EREBUS_HOME
+    # evidence persists by default too, next to the DB (so http_get bodies are retained)
+    assert captured["evidence_dir"] == str(tmp_path / "evidence")
+
+
+def test_tui_memory_store_keeps_evidence_off(monkeypatch):
+    # the amnesic (:memory:) cockpit must keep nothing — including evidence
+    pytest.importorskip("textual")
+    captured = {}
+    rc = _run_tui(monkeypatch, captured, store=":memory:", evidence_dir=None)
+    assert rc == 0 and captured["evidence_dir"] is None
+
+
+def test_tui_evidence_dir_flag_overrides_and_none_disables(monkeypatch, tmp_path):
+    pytest.importorskip("textual")
+    monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
+    # an explicit directory wins over the default
+    captured = {}
+    _run_tui(monkeypatch, captured, store=None, evidence_dir="/tmp/custom-ev")
+    assert captured["evidence_dir"] == "/tmp/custom-ev"
+    # 'none' disables persistence even with a persistent DB
+    captured = {}
+    _run_tui(monkeypatch, captured, store=None, evidence_dir="none")
+    assert captured["evidence_dir"] is None
+
+
+def test_tui_evidence_dir_honours_env(monkeypatch, tmp_path):
+    pytest.importorskip("textual")
+    monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
+    monkeypatch.setenv("EREBUS_EVIDENCE_DIR", "/data/evidence")
+    captured = {}
+    _run_tui(monkeypatch, captured, store=None, evidence_dir=None)
+    assert captured["evidence_dir"] == "/data/evidence"

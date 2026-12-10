@@ -52,6 +52,15 @@ def test_hardening_flags_present():
     assert any(str(v).startswith("erebus_data:/data") for v in svc["volumes"])
 
 
+def test_evidence_dir_persisted_on_the_volume():
+    # http_get et al. store captured bodies as evidence only when an evidence dir is
+    # configured; the deployed container must point it at the persistent /data volume,
+    # or every capture is silently a no-op.
+    svc = _compose()["services"]["erebus"]
+    assert svc["environment"].get("EREBUS_EVIDENCE_DIR") == "/data/evidence"
+    assert any(str(v).startswith("erebus_data:/data") for v in svc["volumes"])
+
+
 def test_scope_dropfolder_mounted():
     svc = _compose()["services"]["erebus"]
     assert svc["environment"].get("EREBUS_SCOPES") == "/data/scopes"
