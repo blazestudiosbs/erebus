@@ -5,6 +5,13 @@ this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 ### Fixed
+- **`http_get` bodies are readable when they're minified JSON.** An OIDC discovery doc
+  or JWKS comes back as one long single-line document, and the inline preview truncated
+  every line at 200 chars — so you saw `{"issuer":"…` and nothing else, even though the
+  full body was captured. The preview now pretty-prints JSON (indented, one field per
+  line, key order preserved) and *wraps* long lines instead of hard-truncating them, so
+  no captured bytes are silently hidden. The per-line width is unchanged; the line budget
+  is raised and a clear marker shows when a preview is capped.
 - **`erebus rebuild` actually swaps the container now.** BuildKit tags the rebuilt image
   with an attestation manifest list, which `docker compose up -d` often fails to detect as
   a change — so the old container kept running and every rebuild was a silent no-op (the

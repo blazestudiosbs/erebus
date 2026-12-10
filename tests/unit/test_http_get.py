@@ -9,7 +9,11 @@ import pytest
 from erebus.core import events as ev
 from erebus.core.framework import Framework
 from erebus.core.scope import ScopeError
-from erebus.modules.auxiliary.scanner.http_get import decode_body, notable_headers
+from erebus.modules.auxiliary.scanner.http_get import (
+    body_preview_lines,
+    decode_body,
+    notable_headers,
+)
 
 
 def _http_server(body: bytes, ctype: str = "application/json") -> socket.socket:
@@ -154,6 +158,79 @@ def test_notable_headers_location_only_on_redirect():
     # but a 200 that plants a session cookie still names it (login landing pages do)
     assert notable_headers(200, {"Set-Cookie": "connect.sid=s%3Axyz; Path=/"}) == [
         "-> Set-Cookie: connect.sid=... (value redacted)"]
+
+
+def test_body_preview_pretty_prints_minified_json():
+    # a real OIDC discovery doc comes back as one long minified line; the preview must
+    # expand it so every endpoint is visible, not just the first ~200 chars.
+    base = "https://id.example.com/auth/realms/acme.com"
+    doc = (
+        '{"issuer":"' + base + '",'
+        '"authorization_endpoint":"' + base + '/protocol/openid-connect/auth",'
+        '"token_endpoint":"' + base + '/protocol/openid-connect/token",'
+        '"jwks_uri":"' + base + '/protocol/openid-connect/certs",'
+        '"registration_endpoint":"' + base + '/clients-registrations/openid-connect",'
+        '"grant_types_supported":["authorization_code","refresh_token","password"]}'
+    )
+    lines = body_preview_lines(doc, "application/json;charset=UTF-8")
+    # one minified line became many readable lines
+    assert len(lines) > 5
+    # a field that lived far past column 200 of the minified line is now visible…
+    assert any("registration_endpoint" in ln for ln in lines)
+    assert any("/clients-registrations/openid-connect" in ln for ln in lines)
+    # …and the array is expanded element-per-line (so you can read grant types)
+    assert any('"password"' in ln for ln in lines)
+    # nothing silently dropped: re-parsing the joined preview yields the same object
+    import json as _json
+    reparsed = _json.loads("\n".join(lines))
+    assert reparsed["token_endpoint"] == base + "/protocol/openid-connect/token"
+
+
+def test_body_preview_wraps_long_non_json_line_without_dropping():
+    long_line = "Z" * 650          # one 650-char line, not JSON
+    lines = body_preview_lines(long_line, "text/plain")
+    assert all(len(ln) <= 200 for ln in lines)        # wrapped, never over the column cap
+    assert "".join(lines) == long_line                # and nothing lost
+
+
+def test_body_preview_falls_back_when_json_is_invalid():
+    # looks like JSON (leading brace) but is truncated/broken — must not raise, just wrap
+    broken = '{"issuer":"https://id.example.com","authorization_endpoint":"https://id.exam'
+    lines = body_preview_lines(broken, "application/json")
+    assert lines and "".join(lines) == broken
+
+
+def test_body_preview_caps_lines_with_marker():
+    many = "\n".join(f"line{i}" for i in range(500))
+    lines = body_preview_lines(many, "text/plain", max_lines=40)
+    assert len(lines) == 41                            # 40 + the marker
+    assert "more preview line(s)" in lines[-1]
+
+
+def test_http_get_shows_deep_json_field_inline():
+    # end to end: a minified discovery doc served on one line is readable in the logs,
+    # including a field that sits well beyond column 200 of the raw line.
+    base = b"https://id.example.com/auth/realms/acme.com"
+    body = (b'{"issuer":"' + base + b'","authorization_endpoint":"' + base +
+            b'/auth","token_endpoint":"' + base + b'/token","jwks_uri":"' + base +
+            b'/certs","end_session_endpoint":"' + base + b'/logout"}')
+    srv = _http_server(body, ctype="application/json;charset=UTF-8")
+    port = srv.getsockname()[1]
+
+    fw = Framework()
+    fw.scope.allow("127.0.0.0/8")
+    logs = _collect_logs(fw)
+    m = fw.use("auxiliary/scanner/http_get")
+    m.set_option("RHOSTS", "127.0.0.1")
+    m.set_option("PORT", str(port))
+    m.set_option("SCHEME", "http")
+    m.set_option("MAXBYTES", "16384")
+    m.set_option("PATH", "/.well-known/openid-configuration")
+    fw.run(m, background=False)
+
+    joined = "\n".join(logs)
+    assert "end_session_endpoint" in joined            # the last field is visible, not truncated
+    assert "/logout" in joined
 
 
 def test_http_get_surfaces_redirect_location_live():
