@@ -7,9 +7,10 @@
 #   erebus            open the Textual cockpit (auto-starts the container; the
 #                     cockpit persists to the /data volume, so job history survives)
 #   erebus console    open the plain command-line console instead
-#   erebus up         (re)create the container from docker-compose.yml
+#   erebus up         force-recreate the container from docker-compose.yml
 #   erebus rebuild    pull latest (if the checkout is clean), rebuild the image with a
-#                     build stamp, then up — relaunch the cockpit to load the new build
+#                     build stamp, then force-recreate the container so the new image
+#                     actually swaps in — relaunch the cockpit to load the new build
 #   erebus logs       follow the container logs
 #   erebus stop       stop the container (data is preserved)
 #   erebus dash       print the SSH-tunnel command for the web dashboard
@@ -55,7 +56,11 @@ _rebuild() {
   fi
   sha="$(git -C "$root" rev-parse --short HEAD 2>/dev/null || echo dev)"
   at="$(date -u +%Y-%m-%dT%H:%MZ)"
-  EREBUS_BUILD="$sha" EREBUS_BUILT_AT="$at" _compose build && _compose up -d
+  # --force-recreate is load-bearing: BuildKit tags the rebuilt image with an
+  # attestation manifest list, which `up -d` often fails to see as a change, so it
+  # leaves the OLD container running and the rebuild silently does nothing. Forcing
+  # recreation guarantees the new image actually gets swapped in.
+  EREBUS_BUILD="$sha" EREBUS_BUILT_AT="$at" _compose build && _compose up -d --force-recreate
   echo "rebuilt erebus @ $sha ($at)"
   echo "quit the cockpit (press q) and reopen it (erebus) to load this build"
 }
@@ -66,7 +71,7 @@ case "${1:-tui}" in
   # covers an older image that predates that default (same guard as COLORTERM above).
   tui|"")        _ensure_up; exec docker exec -it -e COLORTERM=truecolor "$CONTAINER" erebus tui --store /data/lab.db ;;
   console|cli)   shift; _ensure_up; exec _in erebus console "$@" ;;
-  up)            _compose up -d ;;
+  up)            _compose up -d --force-recreate ;;  # see _rebuild: force the swap
   rebuild)       _rebuild ;;
   logs)          _compose logs -f --tail=100 ;;
   stop)          docker stop "$CONTAINER" ;;            # data volume preserved
