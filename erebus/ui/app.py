@@ -377,9 +377,11 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         op = ov["op"]
         gate = "[green]gate ON[/]" if ov["gate_on"] else "[yellow]gate off[/]"
         opname = f"op #{op['id']} {op['name']}" if op else "no engagement"
+        handle = self.fw.http_headers.get("X-HackerOne-Handle", "")
+        h1_bit = f" · [green]H1:{handle}[/]" if handle else ""
         self.query_one("#statusbar", Static).update(
             f"EREBUS {version_badge()} · {opname} · {gate} · {ov['rules']} rules · "
-            f"{ov['hosts']} hosts · {ov['findings']} findings")
+            f"{ov['hosts']} hosts · {ov['findings']} findings{h1_bit}")
         labels = {"hosts": ov["hosts"], "services": ov["services"],
                   "critical": ov["severity"]["critical"], "high": ov["severity"]["high"],
                   "findings": ov["findings"]}

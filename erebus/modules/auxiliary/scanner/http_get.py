@@ -159,10 +159,12 @@ class HttpGet(Auxiliary):
         self.info_(f"GET {path} on {len(hosts)} host(s) :{port} ({scheme}), "
                    f"up to {maxb} body byte(s)")
 
+        hdrs = self.framework.http_headers
         def work(host: str):
             try:
                 status, headers, body = _one(host, port, scheme, path, timeout,
-                                             dial=self.dial, max_bytes=maxb)
+                                             dial=self.dial, max_bytes=maxb,
+                                             extra_headers=hdrs)
             except Exception:  # noqa: BLE001 - a dead host must not stop the sweep
                 return host, None, {}, b""
             return host, status, headers, body

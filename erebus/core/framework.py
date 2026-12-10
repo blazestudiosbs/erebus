@@ -1,6 +1,7 @@
 """The Framework object: wires datastore, event bus, loader, scope, and the job runner."""
 from __future__ import annotations
 
+import json
 import re
 import socket
 import threading
@@ -68,6 +69,10 @@ class Framework:
             EvidenceStore(evidence_dir) if evidence_dir and edition != "live" else None
         )
         self.config: dict[str, Any] = {"edition": edition, "tor": False, "offline": offline}
+        # engagement-wide HTTP headers, sent on every outbound request a module makes.
+        # Used for the attribution header bug-bounty programs require (e.g. HackerOne's
+        # ``X-HackerOne-Handle``). Persisted in the store, so it survives a restart.
+        self.http_headers: dict[str, str] = self._load_http_headers()
         # connector API keys: OS keychain on Workstation, memory-only on Live
         self.vault: Vault = vault if vault is not None else open_vault(edition)
         # HTTP transport for connectors; None = stdlib urllib. Tests inject a fake.
@@ -84,6 +89,36 @@ class Framework:
         # re-arm the gate from the current op's scope snapshot, so a restart with a
         # persistent store keeps its guardrails (the op persists; Scope() starts empty)
         self._restore_op_scope()
+
+    # --- engagement-wide HTTP headers --------------------------------------
+    def _load_http_headers(self) -> dict[str, str]:
+        """Read the persisted engagement headers from the store (``{}`` when unset
+        or unreadable — never raises)."""
+        raw = self.store.get_setting("http_headers")
+        if not raw:
+            return {}
+        try:
+            data = json.loads(raw)
+        except (ValueError, TypeError):
+            return {}
+        if not isinstance(data, dict):
+            return {}
+        return {str(k): str(v) for k, v in data.items()}
+
+    def set_http_header(self, name: str, value: str) -> None:
+        """Set an engagement-wide HTTP header sent on every outbound request (e.g. the
+        bug-bounty attribution header ``X-HackerOne-Handle``). Persisted across restarts."""
+        self.http_headers[str(name)] = str(value)
+        self.store.set_setting("http_headers", json.dumps(self.http_headers))
+
+    def clear_http_header(self, name: str | None = None) -> None:
+        """Remove one engagement header, or all of them when ``name`` is ``None``."""
+        if name is None:
+            self.http_headers.clear()
+        else:
+            self.http_headers.pop(name, None)
+        self.store.set_setting(
+            "http_headers", json.dumps(self.http_headers) if self.http_headers else None)
 
     # --- connections -------------------------------------------------------
     def dial(self, host: str, port: int, timeout: float = 3.0) -> socket.socket:
