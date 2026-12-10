@@ -129,3 +129,58 @@ def test_monitor_delta_needs_two_snapshots():
     assert md["delta"] is not None
     assert md["delta"]["new_hosts"] == ["new.example.com"]
     assert "host" in md["delta"]["summary"]
+
+
+def test_command_history_up_down_walk():
+    h = tui.CommandHistory()
+    h.add("scope show")
+    h.add("recon example.com probe")
+    h.add("run")
+    # Up walks newest -> oldest, then sticks at the oldest
+    assert h.up("") == "run"
+    assert h.up("") == "recon example.com probe"
+    assert h.up("") == "scope show"
+    assert h.up("") == "scope show"            # clamped at the oldest
+    # Down walks back toward newest
+    assert h.down("") == "recon example.com probe"
+    assert h.down("") == "run"
+
+
+def test_command_history_stashes_and_restores_draft():
+    h = tui.CommandHistory()
+    h.add("options")
+    # Up from a half-typed line stashes it; Down past the newest restores it
+    assert h.up("set PATH /au") == "options"
+    assert h.down("") == "set PATH /au"
+    assert h.down("") is None                  # already back at the live line
+
+
+def test_command_history_empty_and_down_at_live_line():
+    h = tui.CommandHistory()
+    assert h.up("") is None                    # nothing recorded yet
+    assert h.down("anything") is None          # Down at the live line is a no-op
+
+
+def test_command_history_dedupes_blanks_and_repeats():
+    h = tui.CommandHistory()
+    h.add("run")
+    h.add("   ")                               # blank: ignored
+    h.add("run")                               # immediate repeat: collapsed
+    h.add("jobs")
+    assert h.items == ["run", "jobs"]
+
+
+def test_command_history_add_resets_position():
+    h = tui.CommandHistory()
+    h.add("a")
+    h.add("b")
+    assert h.up("") == "b"                      # move off the live line
+    h.add("c")                                  # a new command resets to the live line
+    assert h.up("") == "c"                      # Up now starts from the newest again
+
+
+def test_command_history_is_bounded():
+    h = tui.CommandHistory(limit=3)
+    for i in range(10):
+        h.add(f"cmd{i}")
+    assert h.items == ["cmd7", "cmd8", "cmd9"]  # keeps only the most recent `limit`

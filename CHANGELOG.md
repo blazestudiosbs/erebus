@@ -5,6 +5,11 @@ this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 ### Added
+- **Up/Down recall previous commands in the console box, like a shell.** The command
+  prompt now keeps a per-session history: press Up to walk back through commands you've
+  run and Down to walk forward, with a half-typed line stashed and restored when you step
+  past the newest entry. Immediate duplicates and blanks are collapsed; the backlog is
+  bounded. (Tab still completes commands/modules/options.)
 - **The Companion can teach, not just tell.** A new **Teach** toggle on the Companion tab:
   when on, the after-command suggestion panel explains *what just happened and why* — the
   underlying protocol/mechanism, from first principles, tied to the actual host/finding —
@@ -16,6 +21,22 @@ this project uses [Semantic Versioning](https://semver.org).
   The toggle persists across sessions.
 
 ### Fixed
+- **`http_get` bodies are readable when they're minified JSON.** An OIDC discovery doc
+  or JWKS comes back as one long single-line document, and the inline preview truncated
+  every line at 200 chars — so you saw `{"issuer":"…` and nothing else, even though the
+  full body was captured. The preview now pretty-prints JSON (indented, one field per
+  line, key order preserved) and *wraps* long lines instead of hard-truncating them, so
+  no captured bytes are silently hidden. The per-line width is unchanged; the line budget
+  is raised and a clear marker shows when a preview is capped.
+- **Captured evidence is actually kept now.** `http_get` (and any module that calls
+  `add_evidence`) stores the full captured body — but only when an evidence store is
+  configured, and the cockpit never configured one (and the deployed container passed no
+  `--evidence-dir`), so every capture was silently a no-op: a 7 KB OIDC discovery doc was
+  read, shown truncated, and then dropped. The cockpit and dashboard now default the
+  evidence store to `$EREBUS_EVIDENCE_DIR` or `$EREBUS_HOME/evidence` (persisted on the
+  `/data` volume in the container), so captures survive closing the cockpit. A `:memory:`
+  cockpit stays amnesic (no evidence), `erebus tui --evidence-dir none` opts out, and an
+  explicit `--evidence-dir DIR` overrides. The Live edition still keeps nothing.
 - **`erebus rebuild` actually swaps the container now.** BuildKit tags the rebuilt image
   with an attestation manifest list, which `docker compose up -d` often fails to detect as
   a change — so the old container kept running and every rebuild was a silent no-op (the

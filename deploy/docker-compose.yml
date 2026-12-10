@@ -38,6 +38,10 @@ services:
       # host's deploy/scopes/ (mounted below) and load it by name in the console:
       #   scopes ; scope import <name> ; engagement new hackerone <program> <name>
       EREBUS_SCOPES: /data/scopes
+      # Persist captured evidence (HTTP bodies, dumps, screenshots) on the /data volume
+      # so http_get et al. actually retain what they capture across restarts. Content-
+      # addressed (sha256), read-only once written. Without this, evidence is a no-op.
+      EREBUS_EVIDENCE_DIR: /data/evidence
       # Fixed token so command-center can authenticate predictably. Required.
       EREBUS_TOKEN: ${EREBUS_RPC_TOKEN:?set EREBUS_RPC_TOKEN in deploy/.env}
     command:
