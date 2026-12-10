@@ -136,6 +136,23 @@ class ConsoleInput(Input):
         if callable(handler):
             self.app.call_after_refresh(handler, self.value, text)
 
+    def on_key(self, event: events.Key) -> None:  # noqa: D401 - Textual hook
+        """Up/Down recall previous commands, like a shell prompt. The box is single-line,
+        so the arrows have no native use here; we repurpose them and stop the event so
+        the base Input (and focus movement) don't also act on it."""
+        if event.key not in ("up", "down"):
+            return
+        history = getattr(self.app, "_cmd_history", None)
+        if history is None:
+            return
+        recalled = (history.up(self.value) if event.key == "up"
+                    else history.down(self.value))
+        event.stop()
+        event.prevent_default()
+        if recalled is not None:
+            self.value = recalled
+            self.cursor_position = len(recalled)
+
 
 class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives in ui/tui
     TITLE = "Erebus"
@@ -212,6 +229,8 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         self._cmd_queue: list[str] = []
         self._cmd_lock = Lock()
         self._draining = False
+        # shell-style command recall for the console box (Up = older, Down = newer)
+        self._cmd_history = tui.CommandHistory()
         # mirror of the console pane's text, so ctrl+y can copy it out to the user's
         # clipboard (OSC 52) — the counterpart to pasting a block in, for terminals like
         # Termius where you can't select-and-copy out of the app's alternate screen.
@@ -521,6 +540,7 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         line = (line or "").strip()
         if not line:
             return
+        self._cmd_history.add(line)     # record for Up/Down recall
         with self._cmd_lock:
             self._cmd_queue.append(line)
             if self._draining:

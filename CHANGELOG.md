@@ -4,6 +4,13 @@ All notable changes to Erebus. Format based on [Keep a Changelog](https://keepac
 this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
+### Added
+- **Up/Down recall previous commands in the console box, like a shell.** The command
+  prompt now keeps a per-session history: press Up to walk back through commands you've
+  run and Down to walk forward, with a half-typed line stashed and restored when you step
+  past the newest entry. Immediate duplicates and blanks are collapsed; the backlog is
+  bounded. (Tab still completes commands/modules/options.)
+
 ### Fixed
 - **`erebus rebuild` actually swaps the container now.** BuildKit tags the rebuilt image
   with an attestation manifest list, which `docker compose up -d` often fails to detect as

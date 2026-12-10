@@ -674,3 +674,31 @@ def test_update_tab_hints_rebuild_when_not_git(tmp_path, monkeypatch):
     assert "unavailable" in status and "erebus rebuild" in status
     assert apply_disabled and check_disabled
     assert [repr(w.error) for w in app.workers if getattr(w, "error", None)] == []
+
+
+def test_console_up_down_arrows_recall_commands(tmp_path, monkeypatch):
+    # Up/Down in the console box recall previous commands, like a shell prompt.
+    monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
+    from erebus.core.framework import Framework
+    from erebus.ui.app import ConsoleInput
+    app = ErebusApp(Framework())
+
+    async def drive():
+        async with app.run_test() as pilot:
+            # seed history as if two commands had been submitted
+            app._cmd_history.add("scope show")
+            app._cmd_history.add("run")
+            inp = app.query(ConsoleInput).first()
+            inp.focus()
+            await pilot.pause()
+            await pilot.press("up")                 # newest first
+            await pilot.pause()
+            assert inp.value == "run"
+            await pilot.press("up")                 # older
+            await pilot.pause()
+            assert inp.value == "scope show"
+            await pilot.press("down")               # back toward newest
+            await pilot.pause()
+            assert inp.value == "run"
+
+    asyncio.run(drive())
