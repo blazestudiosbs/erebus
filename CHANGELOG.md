@@ -4,6 +4,13 @@ All notable changes to Erebus. Format based on [Keep a Changelog](https://keepac
 this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
+### Fixed
+- **You can see where keyboard focus is now.** The focus ring was too faint against the
+  house theme, and the Companion on/off `Switch` had no frame at all, so tabbing to it was
+  a guess. Focused `Input`s/`Select`s now brighten their frame to the accent, the `Switch`
+  carries a frame that turns accent on focus (colour-only, so nothing reflows), and a
+  focused `Button` fills with the accent — so Tab's position is always obvious.
+
 ### Added
 - **A build stamp, so you can tell which build a node is running.** `erebus.__version__`
   is a static `0.1.0` that never moved, so after an `erebus rebuild` there was no way to
