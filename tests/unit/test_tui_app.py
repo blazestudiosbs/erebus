@@ -520,6 +520,31 @@ def test_statusbar_shows_version_badge(tmp_path, monkeypatch):
     assert [repr(w.error) for w in app.workers if getattr(w, "error", None)] == []
 
 
+def test_companion_switch_has_a_visible_frame_and_takes_focus(tmp_path, monkeypatch):
+    # the on/off Switch is frameless by default, so you can't see when Tab lands on
+    # it; it now carries a border (which brightens to the accent on focus) and is
+    # reachable by focus.
+    monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
+    from textual.widgets import Switch
+
+    from erebus.core.framework import Framework
+    app = ErebusApp(Framework())
+
+    async def drive():
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            sw = app.query_one("#comp_switch", Switch)
+            border_type = sw.styles.border_top[0]        # ("tall", <color>)
+            app.set_focus(sw)
+            await pilot.pause()
+            return border_type, app.focused is sw
+
+    border_type, focused = asyncio.run(drive())
+    assert border_type == "tall"                         # a frame is drawn (not frameless)
+    assert focused                                       # and the switch can hold focus
+    assert [repr(w.error) for w in app.workers if getattr(w, "error", None)] == []
+
+
 def test_layout_config_is_read_on_construct(tmp_path, monkeypatch):
     monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
     from erebus.ui import app as appmod

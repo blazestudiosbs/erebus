@@ -159,6 +159,16 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
     #note_input { width: 1fr; }
     #comp_suggestions { height: auto; max-height: 8; color: $text-muted; }
     #comp_cmd { margin: 0 0 1 0; }
+    /* Keyboard focus — make it obvious where Tab has landed, the Companion
+       on/off Switch most of all. Inputs/Selects already frame on focus; brighten
+       that frame to the accent. The Switch has no frame by default, so give it one
+       in both states (only the colour changes on focus, so nothing reflows), and
+       fill a focused Button with the accent. */
+    Input:focus, Select:focus { border: tall $accent; }
+    Switch { border: tall $panel; }
+    Switch:focus { border: tall $accent; }
+    Button:focus { background: $accent; color: $background; text-style: bold; }
+    #comp_label { height: 3; content-align: left middle; padding: 0 1 0 0; }
     """
     BINDINGS = [
         Binding("q", "quit", "Quit"),
