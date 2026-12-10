@@ -5,6 +5,13 @@ this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 ### Fixed
+- **`erebus rebuild` actually swaps the container now.** BuildKit tags the rebuilt image
+  with an attestation manifest list, which `docker compose up -d` often fails to detect as
+  a change — so the old container kept running and every rebuild was a silent no-op (the
+  cockpit header and `erebus --version` stayed on the old build). The launcher's `rebuild`
+  and `up` now pass `--force-recreate`, forcing the new image in. The cold-start path
+  (start a stopped container, else create one) is untouched — there's nothing to recreate
+  there.
 - **You can see where keyboard focus is now.** The focus ring was too faint against the
   house theme, and the Companion on/off `Switch` had no frame at all, so tabbing to it was
   a guess. Focused `Input`s/`Select`s now brighten their frame to the accent, the `Switch`

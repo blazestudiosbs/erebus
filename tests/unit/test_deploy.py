@@ -89,3 +89,21 @@ def test_launcher_script_present_safe_and_executable():
     assert 'tui' in df          # ships the Textual cockpit, not the curses fallback
     # non-root user created with an explicit high uid
     assert "useradd" in df and "10001" in df
+
+
+def test_launcher_forces_recreate_on_rebuild_and_up():
+    # Why this matters: BuildKit tags a rebuilt image with an attestation manifest
+    # list that `docker compose up -d` often fails to see as a change, so without
+    # --force-recreate it leaves the OLD container running and `erebus rebuild` is a
+    # silent no-op. Both the rebuild path and the `up` verb must force the swap; only
+    # the cold-start fallback (start the stopped container, else create it) may use a
+    # bare `up -d`, since there is no running container there to recreate.
+    body = (DEPLOY / "erebus").read_text(encoding="utf-8")
+    code = [ln for ln in body.splitlines() if not ln.lstrip().startswith("#")]
+    up_lines = [ln for ln in code if "_compose up -d" in ln]
+    forced = [ln for ln in up_lines if "up -d --force-recreate" in ln]
+    bare = [ln for ln in up_lines if "up -d --force-recreate" not in ln]
+    # the rebuild path and the `up` verb both force recreation
+    assert len(forced) >= 2, f"expected rebuild + up to force-recreate, saw: {up_lines}"
+    # any remaining bare `up -d` must be the cold-start fallback, nothing else
+    assert all("docker start" in ln for ln in bare), f"unexpected bare up -d: {bare}"
