@@ -29,10 +29,10 @@ def test_parse_history_patterns():
 
 
 def test_parse_ssh_keys_and_user_from_path():
-    text = ("@@KEY@@ /home/bruce/.ssh/id_rsa\n"
+    text = ("@@KEY@@ /home/user/.ssh/id_rsa\n"
             "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----")
     out = _creds.parse_ssh_keys(text)
-    assert out[0]["username"] == "bruce" and out[0]["kind"] == "ssh_key"
+    assert out[0]["username"] == "user" and out[0]["kind"] == "ssh_key"
     assert "PRIVATE KEY" in out[0]["secret"]
 
 
@@ -87,7 +87,7 @@ def test_parse_netrc_single_and_multiline():
 def test_macos_creds_harvests_keys_history_netrc():
     fw = Framework()
     fw.sessions._live[1] = _FakeSession(1, "10.0.0.5", {
-        "@@KEY@@": ("@@KEY@@ /Users/bruce/.ssh/id_ed25519\n"
+        "@@KEY@@": ("@@KEY@@ /Users/user/.ssh/id_ed25519\n"
                     "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n"
                     "-----END OPENSSH PRIVATE KEY-----"),
         ".zsh_history": "sshpass -p z3sh ssh a@b",
@@ -97,6 +97,6 @@ def test_macos_creds_harvests_keys_history_netrc():
     m.set_option("SESSION", "1")
     fw.run(m, background=False)
     svcs = {dict(c)["service"]: dict(c) for c in fw.store.credentials()}
-    assert "ssh" in svcs and svcs["ssh"]["username"] == "bruce"
+    assert "ssh" in svcs and svcs["ssh"]["username"] == "user"
     assert "ssh-history" in svcs and svcs["ssh-history"]["secret"] == "z3sh"
     assert "netrc:api.example.com" in svcs and svcs["netrc:api.example.com"]["username"] == "svc"
