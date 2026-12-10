@@ -15,6 +15,7 @@ the single lowest-footprint way to map an identity surface.
 """
 from __future__ import annotations
 
+import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from erebus.core.module_base import Auxiliary, Rank
@@ -23,8 +24,8 @@ from erebus.modules.auxiliary.scanner.http_probe import _one, _scheme_for
 from erebus.modules.auxiliary.scanner.portscan import expand_hosts
 
 _HARD_CAP = 65536  # never read more than 64 KiB of body, whatever MAXBYTES asks for
-_SHOW_LINES = 40   # inline preview: at most this many body lines
-_SHOW_COLS = 200   # inline preview: at most this many chars per line
+_SHOW_LINES = 200  # inline preview: at most this many (wrapped) body lines
+_SHOW_COLS = 200   # inline preview: wrap body lines at this many chars
 
 
 def _charset_of(headers: dict) -> str:
@@ -43,6 +44,50 @@ def decode_body(body: bytes, headers: dict) -> str:
         return body.decode(_charset_of(headers), "replace")
     except (LookupError, TypeError):
         return body.decode("utf-8", "replace")
+
+
+def _as_pretty_json(text: str) -> str | None:
+    """Pretty-print ``text`` if it parses as a JSON document, else ``None``.
+
+    OIDC discovery docs and JWKS come back as a single minified line, which the inline
+    preview would otherwise show only the first ``_SHOW_COLS`` characters of. Expanding
+    them to indented, per-field lines makes the whole document readable in-tool. Key
+    order is preserved (``issuer`` first, as the server sent it) rather than sorted."""
+    try:
+        obj = json.loads(text)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(obj, (dict, list)):
+        return None  # a bare JSON scalar is already one short line; leave it be
+    return json.dumps(obj, indent=2, ensure_ascii=False)
+
+
+def body_preview_lines(text: str, ctype: str = "", *,
+                       max_lines: int = _SHOW_LINES, max_cols: int = _SHOW_COLS) -> list[str]:
+    """The decoded body as inline-preview lines.
+
+    JSON is pretty-printed first, so a minified discovery/JWKS document is legible
+    instead of a single truncated line. Every line is then *wrapped* to ``max_cols``
+    rather than hard-truncated, so no captured bytes vanish silently. The whole preview
+    is capped at ``max_lines`` with a trailing marker when there is more (the full body
+    is still bounded by MAXBYTES upstream)."""
+    if "json" in ctype.lower() or text[:1] in ("{", "["):
+        pretty = _as_pretty_json(text)
+        if pretty is not None:
+            text = pretty
+
+    wrapped: list[str] = []
+    for raw in text.splitlines():
+        if not raw:
+            wrapped.append("")
+        else:
+            wrapped.extend(raw[i:i + max_cols] for i in range(0, len(raw), max_cols))
+
+    if len(wrapped) <= max_lines:
+        return wrapped
+    shown = wrapped[:max_lines]
+    shown.append(f"… (+{len(wrapped) - max_lines} more preview line(s); capped at {max_lines})")
+    return shown
 
 
 _COOKIE_ATTRS = frozenset({"expires", "path", "domain", "secure", "httponly",
@@ -141,8 +186,8 @@ class HttpGet(Auxiliary):
                 text = decode_body(body, headers).strip()
                 if text:
                     self.info_("--- body ---")
-                    for line in text.splitlines()[:_SHOW_LINES]:
-                        self.info_("  " + line[:_SHOW_COLS])
+                    for line in body_preview_lines(text, ctype):
+                        self.info_("  " + line)
                     self.info_("--- end ---")
                 # persist the full captured body as evidence (sha256 ref); on the Live
                 # edition there is no evidence store, so ref is "" and we fall back to url
