@@ -88,3 +88,32 @@ def test_osint_context_and_ask_includes_it():
     fake = _Fake()
     Copilot(fw, fake).ask("what OSINT can I run?")
     assert "OSINT resources" in fake.prompt
+
+
+def test_copilot_explain_uses_teaching_prompt_and_grounds_in_state():
+    from erebus.copilot import TEACH_SYSTEM_PROMPT
+    fw = Framework()
+    fw.store.add_target("id.example.com", status="up")
+    fw.store.add_finding("id.example.com", "scanner/http_get", "Keycloak 25.0.6 disclosed",
+                         severity="info")
+    fake = _Fake()
+    out = Copilot(fw, fake).explain("what the version disclosure means")
+    # teaching mode uses the pedagogical system prompt, not the terse action one
+    assert fake.system == TEACH_SYSTEM_PROMPT
+    assert "teaching" in fake.system.lower() and "first principles" in fake.system.lower()
+    # still grounded in the real engagement data, and carries the subject
+    assert "id.example.com" in fake.prompt and "Keycloak 25.0.6 disclosed" in fake.prompt
+    assert "what the version disclosure means" in fake.prompt
+    assert out  # the fake's reply is returned verbatim
+
+
+def test_copilot_explain_and_ask_use_different_system_prompts():
+    from erebus.copilot import SYSTEM_PROMPT, TEACH_SYSTEM_PROMPT
+    assert SYSTEM_PROMPT != TEACH_SYSTEM_PROMPT
+    fw = Framework()
+    fw.store.add_target("1.2.3.4")
+    ask_fake, teach_fake = _Fake(), _Fake()
+    Copilot(fw, ask_fake).ask("next?")
+    Copilot(fw, teach_fake).explain("the target")
+    assert ask_fake.system == SYSTEM_PROMPT
+    assert teach_fake.system == TEACH_SYSTEM_PROMPT

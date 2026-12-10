@@ -169,6 +169,7 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
     Switch:focus { border: tall $accent; }
     Button:focus { background: $accent; color: $background; text-style: bold; }
     #comp_label { height: 3; content-align: left middle; padding: 0 1 0 0; }
+    #comp_teach_label { height: 3; width: auto; content-align: center middle; padding: 0 1 0 2; }
     """
     BINDINGS = [
         Binding("q", "quit", "Quit"),
@@ -223,6 +224,10 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         self._provider: str = str(cfg.get("companion_provider")) \
             if cfg.get("companion_provider") in _PROVIDERS else _DEFAULT_PROVIDER
         self._companion_cmd: str = str(cfg.get("companion_cmd") or _DEFAULT_COMPANION_CMD)
+        # teach mode: when on, the companion explains what just happened and why (first
+        # principles) in the suggestions panel, and the Explain button gives a deep dive.
+        self._teach: bool = bool(cfg.get("companion_teach", False))
+        self._last_cmd: str = ""      # most recent console command, the teacher's subject
 
     def compose(self) -> ComposeResult:
         yield Static(id="statusbar")
@@ -306,7 +311,10 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
                     yield Switch(value=False, id="comp_switch")
                     yield Select([(p, p) for p in _PROVIDERS], value=self._provider,
                                  allow_blank=False, id="comp_provider")
+                    yield Static("Teach", id="comp_teach_label")
+                    yield Switch(value=self._teach, id="comp_teach")
                     yield Button("Suggest next steps", id="comp_suggest", classes="act")
+                    yield Button("Explain last", id="comp_explain", classes="act")
                 yield Input(value=self._companion_cmd, id="comp_cmd",
                             placeholder="companion command (provider=command), e.g. 'claude -p'")
                 yield Static(id="comp_hint", classes="panel")
@@ -490,7 +498,8 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
     def _persist(self) -> None:
         _save_cfg({"theme": self._theme_name, "layout": self._layout,
                    "companion_provider": self._provider,
-                   "companion_cmd": self._companion_cmd})
+                   "companion_cmd": self._companion_cmd,
+                   "companion_teach": self._teach})
 
     # -- embedded console (drives the SAME framework; tabs update live) ------
     def _get_console(self) -> Any:
@@ -551,6 +560,7 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         import contextlib
         import io
         import re
+        self._last_cmd = line         # the teacher's subject for the next suggestion
         console = self._get_console()
         buf = io.StringIO()
         ok = True
@@ -651,10 +661,16 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
     # -- companion (advisory AI copilot, off by default, read-only) ---------
     def _companion_hint(self) -> str:
         if self._companion_on:
+            teach = ("[green]Teach ON[/] — after each command it explains what just happened "
+                     "and why (first principles), not just the next step; press [b]Explain "
+                     "last[/] for the full lesson."
+                     if self._teach else
+                     "[dim]Teach is off — flip it on to learn the 'why' behind each step, "
+                     "not just the next move.[/]")
             return (f"[green]Companion ON[/] ([b]{self._provider}[/]) — advisory only; it reads "
                     "the engagement and suggests, it never runs anything. It refreshes "
                     "suggestions under the note box after each command. Ask below, or "
-                    "'Suggest next steps'.")
+                    f"'Suggest next steps'.\n{teach}")
         return ("[dim]Companion is OFF.[/] Toggle it on for an advisory copilot that, after "
                 "each command, suggests next steps under the note box. Default backend "
                 "[b]command[/] pipes the engagement snapshot to a local command (e.g. "
@@ -687,6 +703,12 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
             else:
                 self.query_one("#comp_suggestions", Static).update(
                     self._suggestions_idle_hint())
+        elif event.switch.id == "comp_teach":
+            self._teach = event.value
+            self._persist()
+            self.query_one("#comp_hint", Static).update(self._companion_hint())
+            # refresh the panel so the mode change is visible right away (if companion on)
+            self._maybe_suggest()
 
     def _ask_companion(self, question: str) -> None:
         if not self._companion_on:
@@ -712,6 +734,35 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
             return
         self.call_from_thread(log.write_line, f"erebus> {answer}")
 
+    def _explain_companion(self) -> None:
+        """Teach, on demand: a full first-principles explanation of the latest activity
+        (the last command + current findings) in the log, so you learn the 'why', not
+        just the next click. Works whether or not the Teach toggle is on."""
+        if not self._companion_on:
+            self.query_one("#comp_log", Log).write_line(
+                "companion is off — toggle it on first")
+            return
+        last = self._last_cmd or "the current engagement state"
+        subject = (f"the latest activity (`{last}`) and the top findings so far: what just "
+                   "happened, the underlying concept and protocol from first principles, and "
+                   "why it matters for this engagement")
+        log = self.query_one("#comp_log", Log)
+        log.write_line(f"teach> explain: {last}")
+        log.write_line("…thinking")
+        self._run_explain(subject, self._provider)
+
+    @work(thread=True, exclusive=True, group="companion_explain")
+    def _run_explain(self, subject: str, provider: str) -> None:
+        log = self.query_one("#comp_log", Log)
+        try:
+            from erebus.copilot import Copilot
+            lesson = Copilot(self.fw, self._companion_connector(provider)).explain(
+                subject, max_tokens=900)
+        except Exception as exc:  # noqa: BLE001 - surface any backend error in the pane
+            self.call_from_thread(log.write_line, f"companion error: {exc}")
+            return
+        self.call_from_thread(log.write_line, f"erebus> {lesson}")
+
     # -- live suggestions under the note box (when the companion is on) ------
     def _maybe_suggest(self) -> None:
         """Kick a fresh suggestion unless the companion is off or one is already running."""
@@ -724,12 +775,28 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
     @work(thread=True, group="companion_suggest")
     def _run_suggestion(self, provider: str) -> None:
         from rich.markup import escape
+        teach = self._teach
         try:
             from erebus.copilot import Copilot
-            tips = Copilot(self.fw, self._companion_connector(provider)).ask(
-                "In 2-4 short bullet points, what should I do next in this engagement, and "
-                "which exact Erebus module keys to run? Be brief and concrete.", max_tokens=400)
-            body = f"[b]companion[/] [dim]({provider})[/]\n" + escape(tips.strip())
+            copilot = Copilot(self.fw, self._companion_connector(provider))
+            if teach:
+                # Same one-per-command call, but it teaches: what the last step did and why
+                # (first principles, briefly — the panel is small), then one next step. The
+                # Explain button gives the full depth in the log.
+                last = self._last_cmd or "the current engagement state"
+                out = copilot.explain(
+                    f"what the operator just did (`{last}`) and what the latest findings mean "
+                    "— concisely, the panel is small (press Explain for the full lesson). End "
+                    "with the single most useful next step and its exact Erebus module key.",
+                    max_tokens=500)
+                tag = f"[b]companion[/] [dim]({provider} · teach)[/]"
+            else:
+                out = copilot.ask(
+                    "In 2-4 short bullet points, what should I do next in this engagement, and "
+                    "which exact Erebus module keys to run? Be brief and concrete.",
+                    max_tokens=400)
+                tag = f"[b]companion[/] [dim]({provider})[/]"
+            body = f"{tag}\n" + escape(out.strip())
         except Exception as exc:  # noqa: BLE001 - idle, not fatal; show why
             body = f"[dim]companion idle — {escape(str(exc))}[/]"
 
@@ -881,6 +948,8 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "comp_suggest":
             self._ask_companion("")
+        elif event.button.id == "comp_explain":
+            self._explain_companion()
         elif event.button.id == "note_suggest":
             self._draft_note()
         elif event.button.id == "console_copy":

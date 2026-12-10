@@ -4,6 +4,17 @@ All notable changes to Erebus. Format based on [Keep a Changelog](https://keepac
 this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
+### Added
+- **The Companion can teach, not just tell.** A new **Teach** toggle on the Companion tab:
+  when on, the after-command suggestion panel explains *what just happened and why* — the
+  underlying protocol/mechanism, from first principles, tied to the actual host/finding —
+  and then gives the next step, instead of only a terse next-step list. It reuses the same
+  one-call-per-command cadence, so teaching adds no extra LLM calls. An **Explain last**
+  button gives a deeper, on-demand first-principles walkthrough of the latest command and
+  findings in the log. Teaching is read-only and advisory like the rest of the companion —
+  it explains mechanisms and risk, never a weaponization recipe, and never runs anything.
+  The toggle persists across sessions.
+
 ### Fixed
 - **`erebus rebuild` actually swaps the container now.** BuildKit tags the rebuilt image
   with an attestation manifest list, which `docker compose up -d` often fails to detect as
