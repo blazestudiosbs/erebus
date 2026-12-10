@@ -212,6 +212,8 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         self._cmd_queue: list[str] = []
         self._cmd_lock = Lock()
         self._draining = False
+        # shell-style command recall for the console box (Up = older, Down = newer)
+        self._cmd_history = tui.CommandHistory()
         # mirror of the console pane's text, so ctrl+y can copy it out to the user's
         # clipboard (OSC 52) — the counterpart to pasting a block in, for terminals like
         # Termius where you can't select-and-copy out of the app's alternate screen.
@@ -521,6 +523,7 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         line = (line or "").strip()
         if not line:
             return
+        self._cmd_history.add(line)     # record for Up/Down recall
         with self._cmd_lock:
             self._cmd_queue.append(line)
             if self._draining:
@@ -630,9 +633,11 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
                     timeout=3)
 
     def on_key(self, event: events.Key) -> None:
-        """Tab in the console input completes a command/module/option instead of moving
-        focus (Textual's default, which felt like it 'changed tabs')."""
-        if event.key != "tab":
+        """Console-box keys: Tab completes a command/module/option (instead of Textual's
+        default focus move, which felt like it 'changed tabs'); Up/Down recall previous
+        commands, like a shell prompt. Handled here on the app, with a typed Input, so the
+        single-line box's own key handling and focus movement don't also fire."""
+        if event.key not in ("tab", "up", "down"):
             return
         focused = self.focused
         if focused is None or getattr(focused, "id", None) != "console_cmd":
@@ -640,13 +645,20 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         event.prevent_default()
         event.stop()
         inp = self.query_one("#console_cmd", Input)
-        from erebus.ui.complete import complete_console
-        new_text, options = complete_console(self._get_console(), inp.value)
-        if new_text != inp.value:
-            inp.value = new_text
-            inp.cursor_position = len(new_text)
-        elif options:
-            self._clog_write("  ".join(options[:60]), style="dim")
+        if event.key == "tab":
+            from erebus.ui.complete import complete_console
+            new_text, options = complete_console(self._get_console(), inp.value)
+            if new_text != inp.value:
+                inp.value = new_text
+                inp.cursor_position = len(new_text)
+            elif options:
+                self._clog_write("  ".join(options[:60]), style="dim")
+        else:  # up / down — shell-style history recall
+            recalled = (self._cmd_history.up(inp.value) if event.key == "up"
+                        else self._cmd_history.down(inp.value))
+            if recalled is not None:
+                inp.value = recalled
+                inp.cursor_position = len(recalled)
 
     # -- companion (advisory AI copilot, off by default, read-only) ---------
     def _companion_hint(self) -> str:

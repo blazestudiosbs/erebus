@@ -208,6 +208,60 @@ def console_copy_text(lines: list[str], scope: str = "last") -> str:
     return "\n".join(lines[start:])
 
 
+class CommandHistory:
+    """Shell-style command recall for the console box (Up = older, Down = newer).
+
+    ``add`` records a submitted command, collapsing an immediate duplicate and dropping
+    blanks, with a bounded backlog. ``up``/``down`` walk the backlog newest-first and
+    back, like a terminal: ``up`` from the live line stashes whatever you had half-typed,
+    so walking back ``down`` past the newest entry restores that draft. Pure state — no
+    widget, no terminal — so the navigation rules can be tested directly."""
+
+    def __init__(self, limit: int = 500) -> None:
+        self._items: list[str] = []
+        self._limit = max(1, limit)
+        self._pos: int | None = None   # None = at the live (not-yet-submitted) line
+        self._draft = ""
+
+    @property
+    def items(self) -> list[str]:
+        return list(self._items)
+
+    def add(self, line: str) -> None:
+        """Record an executed command and return to the live line."""
+        self._pos = None
+        self._draft = ""
+        line = (line or "").strip()
+        if not line:
+            return
+        if self._items and self._items[-1] == line:
+            return                      # collapse an immediate repeat, like bash
+        self._items.append(line)
+        if len(self._items) > self._limit:
+            del self._items[:len(self._items) - self._limit]
+
+    def up(self, current: str = "") -> str | None:
+        """The older command to show, or ``None`` to leave the box unchanged."""
+        if not self._items:
+            return None
+        if self._pos is None:
+            self._draft = current       # stash the half-typed line before leaving it
+            self._pos = len(self._items) - 1
+        elif self._pos > 0:
+            self._pos -= 1
+        return self._items[self._pos]
+
+    def down(self, current: str = "") -> str | None:
+        """The newer command to show, the stashed draft at the bottom, or ``None``."""
+        if self._pos is None:
+            return None                 # already at the live line
+        if self._pos < len(self._items) - 1:
+            self._pos += 1
+            return self._items[self._pos]
+        self._pos = None                # stepped past the newest -> restore the draft
+        return self._draft
+
+
 def monitor_delta(framework: Any) -> dict[str, Any]:
     """The last recon-diff between the two most recent snapshots (for Monitor)."""
     from erebus.lib import recondiff

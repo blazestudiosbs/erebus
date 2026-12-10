@@ -4,6 +4,13 @@ All notable changes to Erebus. Format based on [Keep a Changelog](https://keepac
 this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
+### Added
+- **Up/Down recall previous commands in the console box, like a shell.** The command
+  prompt now keeps a per-session history: press Up to walk back through commands you've
+  run and Down to walk forward, with a half-typed line stashed and restored when you step
+  past the newest entry. Immediate duplicates and blanks are collapsed; the backlog is
+  bounded. (Tab still completes commands/modules/options.)
+
 ### Fixed
 - **`http_get` bodies are readable when they're minified JSON.** An OIDC discovery doc
   or JWKS comes back as one long single-line document, and the inline preview truncated
