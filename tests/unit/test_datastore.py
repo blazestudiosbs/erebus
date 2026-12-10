@@ -1,4 +1,17 @@
-from erebus.core.datastore import Store
+from erebus.core.datastore import Store, default_evidence_dir, default_store_path
+
+
+def test_default_evidence_dir_honours_env(monkeypatch, tmp_path):
+    # explicit EREBUS_EVIDENCE_DIR wins outright
+    monkeypatch.setenv("EREBUS_EVIDENCE_DIR", "/data/evidence")
+    monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
+    assert default_evidence_dir() == "/data/evidence"
+    # otherwise it sits next to the DB under EREBUS_HOME (mirrors default_store_path)
+    monkeypatch.delenv("EREBUS_EVIDENCE_DIR", raising=False)
+    assert default_evidence_dir() == str(tmp_path / "evidence")
+    assert default_store_path() == str(tmp_path / "lab.db")
+    # resolving the path must not create the directory (EvidenceStore does, lazily)
+    assert not (tmp_path / "evidence").exists()
 
 
 def test_store_crud():

@@ -17,6 +17,21 @@ def default_store_path() -> str:
     return str(base / "lab.db")
 
 
+def default_evidence_dir() -> str:
+    """Workstation evidence store (``$EREBUS_EVIDENCE_DIR`` or ``$EREBUS_HOME/evidence``).
+
+    Mirrors ``default_store_path``: evidence persists next to the engagement DB by
+    default, so a captured HTTP body, config dump or screenshot survives closing the
+    cockpit. The directory itself is created lazily by ``EvidenceStore`` on first write,
+    so calling this has no filesystem side effect. The Live (amnesic) edition never
+    builds an evidence store regardless of this path."""
+    explicit = os.environ.get("EREBUS_EVIDENCE_DIR")
+    if explicit:
+        return explicit
+    base = Path(os.environ.get("EREBUS_HOME", "~/.erebus")).expanduser()
+    return str(base / "evidence")
+
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS targets(
   id INTEGER PRIMARY KEY, host TEXT UNIQUE, status TEXT,
