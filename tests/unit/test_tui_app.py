@@ -50,6 +50,27 @@ def test_app_mounts_and_findings_draft(tmp_path, monkeypatch):
     assert "HackerOne submission" in text and "AKIAIOSFODNN7EXAMPLE" not in text
 
 
+def test_statusbar_shows_hackerone_handle(tmp_path, monkeypatch):
+    # when an engagement header is set, the status bar surfaces the H1 handle as a
+    # standing compliance reminder (the attribution header rides every request).
+    monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
+    from textual.widgets import Static
+
+    fw = Framework()
+    fw.set_http_header("X-HackerOne-Handle", "darkl33f1")
+    app = ErebusApp(fw)
+
+    async def drive():
+        async with app.run_test() as pilot:
+            app.refresh_data()
+            await pilot.pause()
+            return str(app.query_one("#statusbar", Static).render())
+
+    bar = asyncio.run(drive())
+    assert "H1:darkl33f1" in bar
+    assert [repr(w.error) for w in app.workers if getattr(w, "error", None)] == []
+
+
 def test_scope_load_by_path(tmp_path, monkeypatch):
     # the user pastes a path to a CSV sitting outside the drop-folder; the TUI copies it
     # into the folder and imports it into the gate.

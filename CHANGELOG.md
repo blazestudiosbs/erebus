@@ -5,6 +5,13 @@ this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 ### Added
+- **Engagement-wide HTTP headers, sent on every outbound request.** Bug-bounty
+  programs require an attribution header on *every* request (e.g. HackerOne's
+  `X-HackerOne-Handle: <you>`), and Erebus sent none — so recon traffic wasn't
+  attributable or policy-compliant. Set one once with `header set X-HackerOne-Handle
+  <you>` (also `header show` / `header clear`); it's stored, survives a restart, and is
+  merged into every request the HTTP modules make (`http_get`, `http_probe`). The
+  cockpit status bar shows `H1:<handle>` when it's set, as a standing reminder.
 - **Up/Down recall previous commands in the console box, like a shell.** The command
   prompt now keeps a per-session history: press Up to walk back through commands you've
   run and Down to walk forward, with a half-typed line stashed and restored when you step

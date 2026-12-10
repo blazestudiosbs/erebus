@@ -842,6 +842,36 @@ class EreConsole(cmd.Cmd):
         for r in rules:
             print("    " + r)
 
+    def do_header(self, arg: str) -> None:
+        """header set <Name> <value> | show | clear [<Name>]
+
+        Set an engagement-wide HTTP header sent on EVERY outbound request a module makes
+        — e.g. the attribution header bug-bounty programs require
+        (`header set X-HackerOne-Handle your-handle`). Persisted across restarts."""
+        parts = shlex.split(arg)
+        if not parts or parts[0] == "show":
+            hdrs = self.fw.http_headers
+            if not hdrs:
+                print(col("  no engagement headers set", "dim"))
+            for k, v in hdrs.items():
+                print(f"  {k}: {v}")
+            return
+        if parts[0] == "set" and len(parts) >= 3:
+            name = parts[1]
+            value = " ".join(parts[2:])
+            self.fw.set_http_header(name, value)
+            print(col(f"[+] header set — sent on every request: {name}: {value}", "good"))
+            return
+        if parts[0] == "clear":
+            if len(parts) >= 2:
+                self.fw.clear_http_header(parts[1])
+                print(col(f"  cleared header {parts[1]}", "dim"))
+            else:
+                self.fw.clear_http_header()
+                print(col("  cleared all engagement headers", "dim"))
+            return
+        print("usage: header set <Name> <value> | show | clear [<Name>]")
+
     def do_hosts(self, arg: str) -> None:
         """hosts [-a]  — list discovered targets (hides 'down' hosts; -a shows all)."""
         show_all = arg.strip() in ("-a", "--all", "all")
