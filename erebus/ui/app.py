@@ -136,6 +136,22 @@ class ConsoleInput(Input):
         if callable(handler):
             self.app.call_after_refresh(handler, self.value, text)
 
+    def on_key(self, event: events.Key) -> None:  # noqa: D401 - Textual hook
+        """Tab completes a command/module/option and Up/Down recall previous commands,
+        like a shell prompt. These are handled here, on the focused box, so the key is
+        stopped before it reaches the Screen's ``tab``→focus-next binding (and Textual's
+        focus navigation) — doing this on the app raced with that binding in a real
+        terminal, so Tab just moved focus instead of completing. The actual work lives on
+        the app (``_console_key``), called with a typed ``Input`` so nothing here assigns
+        this subclass's ``value`` reactive (which confuses mypy's has-type)."""
+        if event.key not in ("tab", "up", "down"):
+            return
+        event.prevent_default()
+        event.stop()
+        handler = getattr(self.app, "_console_key", None)
+        if callable(handler):
+            handler(event.key)
+
 
 class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives in ui/tui
     TITLE = "Erebus"
@@ -642,20 +658,14 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
         self.notify(f"Copied {what} ({n} line{'s' if n != 1 else ''}) to clipboard.",
                     timeout=3)
 
-    def on_key(self, event: events.Key) -> None:
-        """Console-box keys: Tab completes a command/module/option (instead of Textual's
-        default focus move, which felt like it 'changed tabs'); Up/Down recall previous
-        commands, like a shell prompt. Handled here on the app, with a typed Input, so the
-        single-line box's own key handling and focus movement don't also fire."""
-        if event.key not in ("tab", "up", "down"):
-            return
-        focused = self.focused
-        if focused is None or getattr(focused, "id", None) != "console_cmd":
-            return
-        event.prevent_default()
-        event.stop()
+    def _console_key(self, key: str) -> None:
+        """Console-box key actions, invoked by ``ConsoleInput.on_key`` when the box is
+        focused: Tab completes a command/module/option (instead of Textual's default focus
+        move, which felt like it 'changed tabs'); Up/Down recall previous commands, like a
+        shell prompt. The box stops the key itself; this just does the work, with a typed
+        ``Input`` so assigning ``value`` can't confuse the reactive's type."""
         inp = self.query_one("#console_cmd", Input)
-        if event.key == "tab":
+        if key == "tab":
             from erebus.ui.complete import complete_console
             new_text, options = complete_console(self._get_console(), inp.value)
             if new_text != inp.value:
@@ -664,7 +674,7 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
             elif options:
                 self._clog_write("  ".join(options[:60]), style="dim")
         else:  # up / down — shell-style history recall
-            recalled = (self._cmd_history.up(inp.value) if event.key == "up"
+            recalled = (self._cmd_history.up(inp.value) if key == "up"
                         else self._cmd_history.down(inp.value))
             if recalled is not None:
                 inp.value = recalled

@@ -217,11 +217,13 @@ def test_tab_in_console_completes_instead_of_switching_tabs(tmp_path, monkeypatc
             cmd.value = "reco"
             await pilot.press("tab")
             await pilot.pause()
-            return active_before, app.query_one(TabbedContent).active, cmd.value
+            focused_after = getattr(app.focused, "id", None)
+            return active_before, app.query_one(TabbedContent).active, cmd.value, focused_after
 
-    active_before, active_after, value = asyncio.run(drive())
+    active_before, active_after, value, focused_after = asyncio.run(drive())
     assert value == "recon "                      # Tab completed the verb
     assert active_after == active_before          # and did NOT change the open tab
+    assert focused_after == "console_cmd"         # and Tab did NOT move focus off the box
     assert [repr(w.error) for w in app.workers if getattr(w, "error", None)] == []
 
 

@@ -21,6 +21,13 @@ this project uses [Semantic Versioning](https://semver.org).
   The toggle persists across sessions.
 
 ### Fixed
+- **Tab again completes in the console box instead of jumping focus.** Tab is a
+  screen-level binding in Textual (focus-next), and the completion handler lived on the
+  app — the last stop in the key's path — so in a real terminal the focus move won the
+  race and Tab just hopped off the box. The console box now intercepts Tab (and the
+  Up/Down history keys) on the input widget itself, stopping the key before focus
+  navigation can act. (The in-harness test didn't reproduce the race; it now also asserts
+  focus stays on the box after Tab.)
 - **`http_get` bodies are readable when they're minified JSON.** An OIDC discovery doc
   or JWKS comes back as one long single-line document, and the inline preview truncated
   every line at 200 chars — so you saw `{"issuer":"…` and nothing else, even though the
