@@ -5,6 +5,15 @@ this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 ### Fixed
+- **Captured evidence is actually kept now.** `http_get` (and any module that calls
+  `add_evidence`) stores the full captured body — but only when an evidence store is
+  configured, and the cockpit never configured one (and the deployed container passed no
+  `--evidence-dir`), so every capture was silently a no-op: a 7 KB OIDC discovery doc was
+  read, shown truncated, and then dropped. The cockpit and dashboard now default the
+  evidence store to `$EREBUS_EVIDENCE_DIR` or `$EREBUS_HOME/evidence` (persisted on the
+  `/data` volume in the container), so captures survive closing the cockpit. A `:memory:`
+  cockpit stays amnesic (no evidence), `erebus tui --evidence-dir none` opts out, and an
+  explicit `--evidence-dir DIR` overrides. The Live edition still keeps nothing.
 - **`erebus rebuild` actually swaps the container now.** BuildKit tags the rebuilt image
   with an attestation manifest list, which `docker compose up -d` often fails to detect as
   a change — so the old container kept running and every rebuild was a silent no-op (the

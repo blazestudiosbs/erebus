@@ -263,7 +263,18 @@ def _tui(args: argparse.Namespace) -> int:
     # explicitly) is the opt-in amnesic mode. Historically this defaulted to
     # ':memory:', which silently dropped every job/finding/op when the TUI exited.
     store = args.store or default_store_path()
-    fw = Framework(store_path=store)
+    # Persist evidence alongside the DB by default so a captured body/screenshot
+    # survives closing the cockpit — unless this is the amnesic (:memory:) cockpit,
+    # which keeps nothing. An explicit --evidence-dir overrides; "" / "none" disables.
+    from .core.datastore import default_evidence_dir
+    ev = getattr(args, "evidence_dir", None)
+    if ev is None:
+        evidence_dir = None if store == ":memory:" else default_evidence_dir()
+    elif ev.strip().lower() in ("", "none"):
+        evidence_dir = None
+    else:
+        evidence_dir = ev
+    fw = Framework(store_path=store, evidence_dir=evidence_dir)
     if not getattr(args, "classic", False):
         try:
             from .ui.app import run as run_app
@@ -545,6 +556,10 @@ def main() -> None:
                           "persists; pass ':memory:' for an amnesic cockpit)")
     tui.add_argument("--classic", action="store_true",
                      help="force the minimal stdlib-curses cockpit (no textual)")
+    tui.add_argument("--evidence-dir", default=None, metavar="DIR",
+                     help="store captured bodies/artifacts here (default: "
+                          "$EREBUS_EVIDENCE_DIR or $EREBUS_HOME/evidence; "
+                          "'none' disables; always off for a ':memory:' cockpit)")
 
     upd = sub.add_parser("update",
                          help="pull the latest Erebus from git and refresh deps/templates")
@@ -615,12 +630,14 @@ def main() -> None:
         from .rpc.server import serve
         if args.edition == "live":
             raise SystemExit("error: the live (amnesic) edition does not serve the dashboard")
-        from .core.datastore import default_store_path
+        from .core.datastore import default_evidence_dir, default_store_path
         _store = args.store or default_store_path()
         if _store != ":memory:":
             print(f"datastore: {_store} (persists across restarts)")
+        # persist evidence by default (next to the DB) unless amnesic or disabled
+        _ev = args.evidence_dir or (None if _store == ":memory:" else default_evidence_dir())
         fw = Framework(store_path=_store, edition=args.edition, log_path=args.log,
-                       journal_dir=args.journal_dir, evidence_dir=args.evidence_dir)
+                       journal_dir=args.journal_dir, evidence_dir=_ev)
         from .lib.term import link as _link
         _url = f"http://{args.host}:{args.port}"
         print(f"Erebus RPC → {_link(_url)}  "
