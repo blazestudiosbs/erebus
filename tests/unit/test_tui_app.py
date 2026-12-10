@@ -676,6 +676,61 @@ def test_update_tab_hints_rebuild_when_not_git(tmp_path, monkeypatch):
     assert [repr(w.error) for w in app.workers if getattr(w, "error", None)] == []
 
 
+def test_companion_teach_mode_and_explain_button(monkeypatch, tmp_path):
+    # Teach mode routes the after-command panel through the teaching path, and the
+    # Explain button asks the copilot to teach the latest activity — both read-only.
+    monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
+    asked: list[str] = []
+    explained: list[str] = []
+    import erebus.connectors.llm as llm
+    import erebus.copilot as copilot
+
+    class _FakeConn:
+        def __init__(self, *a, **k): ...
+
+    class _FakeCopilot:
+        def __init__(self, fw, conn): ...
+        def ask(self, q, max_tokens=512):
+            asked.append(q)
+            return "run auxiliary/scanner/http_probe next"
+        def explain(self, subject, max_tokens=700):
+            explained.append(subject)
+            return "A realm is a Keycloak tenant; here's why that matters…"
+
+    monkeypatch.setattr(llm, "LLMConnector", _FakeConn)
+    monkeypatch.setattr(copilot, "Copilot", _FakeCopilot)
+
+    from textual.widgets import Switch
+
+    from erebus.core.framework import Framework
+    app = ErebusApp(Framework())
+
+    async def drive():
+        async with app.run_test() as pilot:
+            app.query_one("#comp_switch", Switch).value = True   # companion on
+            await pilot.pause(0.3)
+            # with teach off, the live suggestion uses the terse next-steps ask
+            assert any("what should I do next" in q for q in asked)
+            assert explained == []
+            # record a last command, then flip Teach on -> the panel now teaches
+            app._last_cmd = "run"
+            app.query_one("#comp_teach", Switch).value = True
+            await pilot.pause(0.3)
+            assert app._teach is True
+            assert explained, "teach mode routes the suggestion through explain()"
+            assert any("`run`" in s for s in explained)          # subject names the last command
+            # the Explain button gives an on-demand deep dive
+            before = len(explained)
+            app._explain_companion()
+            await pilot.pause(0.3)
+            return before
+
+    before = asyncio.run(drive())
+    assert len(explained) > before                      # Explain button consulted explain()
+    assert any("first principles" in s for s in explained)   # taught, not just actioned
+    assert [repr(w.error) for w in app.workers if getattr(w, "error", None)] == []
+
+
 def test_console_up_down_arrows_recall_commands(tmp_path, monkeypatch):
     # Up/Down in the console box recall previous commands, like a shell prompt.
     monkeypatch.setenv("EREBUS_HOME", str(tmp_path))

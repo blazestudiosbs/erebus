@@ -40,6 +40,30 @@ SYSTEM_PROMPT = (
 )
 
 
+TEACH_SYSTEM_PROMPT = (
+    "You are Erebus in TEACHING mode, mentoring an operator through their own authorized "
+    "security-research engagement. Your goal is understanding, not just action: the "
+    "operator wants to learn, not blindly follow. Teach from first principles.\n\n"
+    "For whatever you are asked to explain:\n"
+    "1. Say plainly what it is and what just happened, in the context of THIS engagement's "
+    "data (name the actual host, service, finding or module).\n"
+    "2. Explain the underlying concept from first principles — the protocol, mechanism or "
+    "design it rests on (e.g. how OIDC discovery works, what a Keycloak realm is, why PKCE "
+    "exists). Define each piece of jargon the first time you use it.\n"
+    "3. Explain why it matters here: the security implication, what it reveals, and how an "
+    "attacker and a defender each think about it.\n"
+    "4. Be accurate above all. If the engagement data doesn't show something, say so rather "
+    "than inventing it. Flag anything uncertain as uncertain.\n\n"
+    "Teach the mechanism and the risk, not a weaponization recipe: do NOT hand over working "
+    "exploit payloads or step-by-step intrusion instructions — explain how and why a class "
+    "of issue works so the operator understands and can triage it. You never run anything "
+    "yourself; the operator executes every action. When you reference an Erebus module, use "
+    "an exact key from the 'Available Erebus modules' list. Prefer clear prose over bullet "
+    "soup; it is fine to be thorough when teaching a concept.\n\n"
+    + _methodology()
+)
+
+
 class _Completer(Protocol):
     def complete(self, prompt: str, system: str | None = ..., max_tokens: int = ...) -> str: ...
 
@@ -183,7 +207,7 @@ class Copilot:
         self.framework = framework
         self.connector = connector
 
-    def ask(self, question: str, max_tokens: int = 512) -> str:
+    def _engagement_context(self) -> str:
         parts = [build_context(self.framework.store,
                                loader=getattr(self.framework, "loader", None))]
         sess = build_sessions_context(self.framework)
@@ -195,6 +219,19 @@ class Copilot:
         osint = build_osint_context(self.framework)
         if osint:
             parts.append(osint)
-        context = "\n\n".join(parts)
-        prompt = f"Engagement state:\n{context}\n\nQuestion: {question}"
+        return "\n\n".join(parts)
+
+    def ask(self, question: str, max_tokens: int = 512) -> str:
+        prompt = f"Engagement state:\n{self._engagement_context()}\n\nQuestion: {question}"
         return self.connector.complete(prompt, system=SYSTEM_PROMPT, max_tokens=max_tokens)
+
+    def explain(self, subject: str, max_tokens: int = 700) -> str:
+        """Teach the operator about ``subject`` (a finding, a command, a concept, or the
+        current state), grounded in the engagement and taught from first principles.
+
+        Same read-only context as :meth:`ask`, but under the teaching system prompt — it
+        explains what happened, the underlying mechanism, and why it matters, instead of
+        handing back a terse next-step list."""
+        prompt = (f"Engagement state:\n{self._engagement_context()}\n\n"
+                  f"Teach me about: {subject}")
+        return self.connector.complete(prompt, system=TEACH_SYSTEM_PROMPT, max_tokens=max_tokens)

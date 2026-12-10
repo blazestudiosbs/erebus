@@ -10,6 +10,15 @@ this project uses [Semantic Versioning](https://semver.org).
   run and Down to walk forward, with a half-typed line stashed and restored when you step
   past the newest entry. Immediate duplicates and blanks are collapsed; the backlog is
   bounded. (Tab still completes commands/modules/options.)
+- **The Companion can teach, not just tell.** A new **Teach** toggle on the Companion tab:
+  when on, the after-command suggestion panel explains *what just happened and why* — the
+  underlying protocol/mechanism, from first principles, tied to the actual host/finding —
+  and then gives the next step, instead of only a terse next-step list. It reuses the same
+  one-call-per-command cadence, so teaching adds no extra LLM calls. An **Explain last**
+  button gives a deeper, on-demand first-principles walkthrough of the latest command and
+  findings in the log. Teaching is read-only and advisory like the rest of the companion —
+  it explains mechanisms and risk, never a weaponization recipe, and never runs anything.
+  The toggle persists across sessions.
 
 ### Fixed
 - **`http_get` bodies are readable when they're minified JSON.** An OIDC discovery doc
