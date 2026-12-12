@@ -689,10 +689,14 @@ class EreConsole(cmd.Cmd):
               "archive <path> | report <out> | report <archive> <out>]")
 
     def do_scope(self, arg: str) -> None:
-        """scope [show | allow <cidr> | load <file> | import <h1-scope-file>].
+        """scope [show | allow <cidr> | deny <cidr> | load <file>
+                 | import <h1-scope-file> | diff <h1-scope-file> | sync <h1-scope-file>].
 
-        `import` reads a HackerOne scope (structured JSON or a plain list), adds the
-        in-scope network targets, and skips anything out of scope or non-network."""
+        `import` reads a HackerOne scope (structured JSON/CSV or a plain list) and
+        *adds* the in-scope network targets. `diff` previews what re-importing an
+        updated scope would change (what it adds and what it removes) without touching
+        the gate; `sync` applies it — reconciling the gate to the program's current
+        scope, so a host the program took out of scope stops being testable."""
         parts = shlex.split(arg)
         if not parts or parts[0] == "show":
             rules = self.fw.scope.show()
@@ -715,9 +719,14 @@ class EreConsole(cmd.Cmd):
             print("loaded")
         elif parts[0] == "import" and len(parts) > 1:
             self._scope_import(parts[1])
+        elif parts[0] == "diff" and len(parts) > 1:
+            self._scope_sync(parts[1], apply=False)
+        elif parts[0] == "sync" and len(parts) > 1:
+            self._scope_sync(parts[1], apply=True)
         else:
             print("usage: scope [show | allow <cidr> | deny <cidr> | load <file> "
-                  "| import <h1-scope-file>]")
+                  "| import <h1-scope-file> | diff <h1-scope-file> "
+                  "| sync <h1-scope-file>]")
 
     def do_scopes(self, arg: str) -> None:
         """scopes | scopes dir
@@ -742,20 +751,27 @@ class EreConsole(cmd.Cmd):
         print(col("  load one:  scope import <name>   |   "
                   "engagement new <platform> <program> <name>", "dim"))
 
-    def _scope_import(self, path: str) -> None:
-        """Import a HackerOne scope file: add in-scope network targets, report skips."""
+    def _scope_load_file(self, path: str):  # type: ignore[no-untyped-def]
+        """Resolve a scope name/path and parse it. Returns the parsed scope, or None
+        (printing the reason) if it can't be resolved or read."""
         from erebus.lib import h1scope, scopes
         resolved = scopes.resolve(path)
         if resolved is None:
             print(col(f"  no scope '{path}' (a path, or a file in `scopes`); "
                       "see `scopes`", "error"))
-            return
+            return None
         try:
             text = resolved.read_text()
         except OSError as exc:
             print(col(f"  cannot read {resolved}: {exc}", "error"))
+            return None
+        return h1scope.parse(text)
+
+    def _scope_import(self, path: str) -> None:
+        """Import a HackerOne scope file: add in-scope network targets, report skips."""
+        parsed = self._scope_load_file(path)
+        if parsed is None:
             return
-        parsed = h1scope.parse(text)
         for rule in parsed.rules:
             self.fw.scope.allow(rule)
         for rule in parsed.deny:
@@ -771,6 +787,48 @@ class EreConsole(cmd.Cmd):
             print(col(f"    - skipped {ident} — {reason}", "warn"))
         print(col("  review `scope show` against the program policy — and its "
                   "prohibited-activities list — before running anything", "warn"))
+
+    def _scope_sync(self, path: str, apply: bool) -> None:
+        """Preview (``apply=False``) or apply (``apply=True``) reconciling the gate to
+        a program's current scope: add what's new, drop what the program no longer
+        lists. Keeps the operator inside scope as the program updates it."""
+        parsed = self._scope_load_file(path)
+        if parsed is None:
+            return
+        diff = self.fw.scope.diff(parsed.rules, parsed.deny)
+        if diff.empty():
+            print(col("  already in sync — the gate matches this scope "
+                      "(no rules added or removed)", "good"))
+            for ident, reason in parsed.skipped:
+                print(col(f"    - skipped {ident} — {reason}", "warn"))
+            return
+
+        verb = "sync would" if not apply else "synced:"
+        print(col(f"  {verb} +{len(diff.allow_added)} in-scope, "
+                  f"-{len(diff.allow_removed)} in-scope, "
+                  f"+{len(diff.deny_added)} exclusion(s), "
+                  f"-{len(diff.deny_removed)} exclusion(s)",
+                  "good" if apply else "info"))
+        for rule in diff.allow_added:
+            print(col(f"    + allow {rule}", "dim"))
+        for rule in diff.allow_removed:
+            print(col(f"    - drop  {rule} (no longer in program scope — "
+                      "will stop being testable)", "accent"))
+        for rule in diff.deny_added:
+            print(col(f"    ! exclude {rule} (newly out of scope — enforced)", "accent"))
+        for rule in diff.deny_removed:
+            print(col(f"    - unexclude {rule} (no longer excluded by the program)", "dim"))
+        for ident, reason in parsed.skipped:
+            print(col(f"    - skipped {ident} — {reason}", "warn"))
+
+        if apply:
+            self.fw.scope.sync(parsed.rules, parsed.deny)
+            self.fw.sync_op_scope()
+            print(col("  gate reconciled — review `scope show` against the program "
+                      "policy before running anything", "warn"))
+        else:
+            print(col("  preview only — nothing changed; apply with "
+                      f"`scope sync {path}`", "dim"))
 
     def do_engagement(self, arg: str) -> None:
         """engagement new <platform> <program> <scope-file> | show | platforms

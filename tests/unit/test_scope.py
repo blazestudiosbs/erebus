@@ -136,3 +136,64 @@ def test_glob_rules_appear_in_show():
     s = Scope(allow=["*.acme.com"], deny=["*test*.acme.com"])
     rules = s.show()
     assert "*.acme.com" in rules and "!*test*.acme.com" in rules
+
+
+# --- following a program's scope as it updates: diff / sync -----------------
+
+def test_diff_reports_added_and_removed():
+    # program started as *.acme.com + a legacy host; the updated export drops the
+    # legacy host, adds a new app host, and newly excludes a staging carve-out.
+    s = Scope(allow=["*.acme.com", "legacy.acme.com"])
+    d = s.diff(["*.acme.com", "app.acme.com"], ["staging.acme.com"])
+    assert d.allow_added == ["app.acme.com"]
+    assert d.allow_removed == ["legacy.acme.com"]
+    assert d.deny_added == ["staging.acme.com"]
+    assert d.deny_removed == []
+    assert not d.empty()
+
+
+def test_diff_does_not_mutate():
+    s = Scope(allow=["*.acme.com", "legacy.acme.com"])
+    before = sorted(s.show())
+    s.diff(["app.acme.com"], [])          # preview only
+    assert sorted(s.show()) == before     # gate untouched
+
+
+def test_sync_drops_hosts_no_longer_in_scope():
+    # the core safety property: a host the program removed stops being testable.
+    s = Scope(allow=["*.acme.com", "legacy.acme.com"])
+    assert s.classify("legacy.acme.com") == "in"
+    s.sync(["*.acme.com", "app.acme.com"], [])
+    assert s.classify("app.acme.com") == "in"        # new host usable
+    assert s.classify("legacy.acme.com") == "in"     # still under *.acme.com
+    # a host that was its own rule and is gone, and not covered by a wildcard, is out
+    s2 = Scope(allow=["old.example.com", "keep.example.com"])
+    s2.sync(["keep.example.com"], [])
+    assert s2.classify("keep.example.com") == "in"
+    assert s2.classify("old.example.com") == "out"
+    with pytest.raises(ScopeError):
+        s2.check(["old.example.com"])
+
+
+def test_sync_adds_and_removes_exclusions():
+    s = Scope(allow=["*.acme.com"], deny=["old-staging.acme.com"])
+    d = s.sync(["*.acme.com"], ["new-staging.acme.com"])
+    assert d.deny_added == ["new-staging.acme.com"]
+    assert d.deny_removed == ["old-staging.acme.com"]
+    assert s.classify("new-staging.acme.com") == "excluded"
+    assert s.classify("old-staging.acme.com") == "in"   # un-excluded, back under wildcard
+
+
+def test_sync_is_idempotent_and_reports_empty_diff():
+    s = Scope(allow=["*.acme.com", "app.acme.com"], deny=["staging.acme.com"])
+    d = s.sync(["*.acme.com", "app.acme.com"], ["staging.acme.com"])
+    assert d.empty()
+    assert sorted(s.show()) == sorted(
+        Scope(allow=["*.acme.com", "app.acme.com"], deny=["staging.acme.com"]).show())
+
+
+def test_sync_preserves_enabled_flag():
+    s = Scope(allow=["a.com"], enabled=False)
+    s.sync(["b.com"], [])
+    assert s.enabled is False                 # sync never flips the gate on/off
+    assert s.classify("b.com") == "off"       # (gate disabled -> everything off)
