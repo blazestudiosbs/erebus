@@ -125,3 +125,65 @@ def test_do_recon_probe_offline_touches_no_network() -> None:
     con = EreConsole(framework=fw, banner=False)
     con.do_recon("caporia.co probe")           # must not raise, must not hit the network
     assert not fw.store.hosts()
+
+
+# --- scope sync: follow a program's scope as it updates ---------------------
+
+def _scope_file(tmp_path, name, lines):
+    p = tmp_path / name
+    p.write_text("\n".join(lines) + "\n")
+    return str(p)
+
+
+def test_scope_sync_reconciles_gate(tmp_path, capsys) -> None:
+    fw = Framework()
+    fw.scope.allow("*.acme.com")
+    fw.scope.allow("legacy.acme.com")
+    con = EreConsole(framework=fw, banner=False)
+    updated = _scope_file(tmp_path, "acme.txt",
+                          ["*.acme.com", "app.acme.com", "!staging.acme.com"])
+    con.do_scope(f"sync {updated}")
+    out = capsys.readouterr().out
+    assert "synced" in out
+    # new host usable, dropped host gone, new exclusion enforced
+    assert fw.scope.classify("app.acme.com") == "in"
+    assert fw.scope.classify("staging.acme.com") == "excluded"
+    # legacy.acme.com's own rule is gone but it's still under *.acme.com -> in;
+    # a host with no covering wildcard would be dropped. Prove the drop reporting:
+    assert "legacy.acme.com" in out  # reported as dropped rule
+
+
+def test_scope_diff_is_preview_only(tmp_path, capsys) -> None:
+    fw = Framework()
+    fw.scope.allow("old.example.com")
+    con = EreConsole(framework=fw, banner=False)
+    newscope = _scope_file(tmp_path, "s.txt", ["new.example.com"])
+    con.do_scope(f"diff {newscope}")
+    out = capsys.readouterr().out
+    assert "preview only" in out
+    # nothing changed: old still in, new not added
+    assert fw.scope.classify("old.example.com") == "in"
+    assert fw.scope.classify("new.example.com") == "out"
+
+
+def test_scope_sync_in_sync_reports_no_change(tmp_path, capsys) -> None:
+    fw = Framework()
+    fw.scope.allow("app.example.com")
+    con = EreConsole(framework=fw, banner=False)
+    same = _scope_file(tmp_path, "same.txt", ["app.example.com"])
+    con.do_scope(f"sync {same}")
+    assert "already in sync" in capsys.readouterr().out
+
+
+def test_scope_sync_persists_to_open_op(tmp_path) -> None:
+    db = tmp_path / "e.db"
+    fw = build_framework(store=str(db))
+    fw.op_new("sync-op")
+    fw.scope.allow("old.example.com")
+    con = EreConsole(framework=fw, banner=False)
+    newscope = _scope_file(tmp_path, "s.txt", ["kept.example.com"])
+    con.do_scope(f"sync {newscope}")
+    # reopen the framework on the same store: the op snapshot must reflect the sync
+    fw2 = build_framework(store=str(db))
+    assert fw2.scope.classify("kept.example.com") == "in"
+    assert fw2.scope.classify("old.example.com") == "out"

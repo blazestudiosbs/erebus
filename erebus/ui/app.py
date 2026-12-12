@@ -942,17 +942,26 @@ class ErebusApp(App):  # pragma: no cover - exercised interactively, logic lives
             self.query_one("#scope_status", Static).update(
                 f"[yellow]{path.name}: no in-scope targets parsed[/] — is it a scope export?")
             return
-        for rule in parsed.rules:
-            self.fw.scope.allow(rule)
-        for rule in parsed.deny:
-            self.fw.scope.deny(rule)
+        # Reconcile the gate to the program's current scope rather than only adding, so
+        # a re-import of an updated scope drops hosts the program took out of scope.
+        diff = self.fw.scope.sync(parsed.rules, parsed.deny)
         sync = getattr(self.fw, "sync_op_scope", None)
         if callable(sync):
             sync()
+        dropped = ""
+        if diff.allow_removed or diff.deny_removed:
+            gone = diff.allow_removed + ["!" + r for r in diff.deny_removed]
+            shown = ", ".join(gone[:4]) + (" …" if len(gone) > 4 else "")
+            dropped = (f"\n[yellow]dropped {len(gone)} no longer in scope:[/] {shown} "
+                       "— these can no longer be targeted")
+        added = len(diff.allow_added) + len(diff.deny_added)
         self.query_one("#scope_status", Static).update(
-            f"[green]imported {path.name}: {len(parsed.rules)} in-scope, "
-            f"{len(parsed.deny)} excluded[/] — gate ON · review on the Overview tab")
-        self.notify(f"scope loaded: {len(parsed.rules)} in-scope rule(s)")
+            f"[green]synced {path.name}: {len(parsed.rules)} in-scope, "
+            f"{len(parsed.deny)} excluded[/] "
+            f"([b]+{added}[/] added, [b]-{len(diff.allow_removed) + len(diff.deny_removed)}[/] "
+            f"dropped) — gate ON · review on the Overview tab" + dropped)
+        self.notify(f"scope synced: {len(parsed.rules)} in-scope, "
+                    f"{len(diff.allow_removed) + len(diff.deny_removed)} dropped")
         self.refresh_data()
 
     def on_input_submitted(self, event: Input.Submitted) -> None:

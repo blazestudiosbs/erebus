@@ -94,6 +94,35 @@ def test_scope_load_by_path(tmp_path, monkeypatch):
     assert (tmp_path / "scopes" / "newprog.csv").is_file()          # copied into the drop-folder
 
 
+def test_scope_reimport_follows_program_update(tmp_path, monkeypatch):
+    # the program updated its scope: an old host is gone, a new one is in. Re-importing
+    # must reconcile the gate (drop the old host) and SHOW the drop in the status pane.
+    monkeypatch.setenv("EREBUS_HOME", str(tmp_path))
+    monkeypatch.setenv("EREBUS_SCOPES", str(tmp_path / "scopes"))
+    from textual.widgets import Static
+
+    fw = Framework()
+    fw.scope.allow("old.prog.com")
+    fw.scope.allow("keep.prog.com")
+    app = ErebusApp(fw)
+
+    updated = tmp_path / "scopes" / "prog.txt"
+    updated.parent.mkdir(parents=True)
+    updated.write_text("keep.prog.com\nnew.prog.com\n")
+
+    async def drive():
+        async with app.run_test() as pilot:
+            app._load_scope_path(str(updated))
+            await pilot.pause()
+            return str(app.query_one("#scope_status", Static).render())
+
+    status = asyncio.run(drive())
+    assert fw.scope.classify("new.prog.com") == "in"    # new host usable
+    assert fw.scope.classify("old.prog.com") == "out"   # dropped host no longer testable
+    assert fw.scope.classify("keep.prog.com") == "in"   # untouched
+    assert "dropped" in status and "old.prog.com" in status  # drop is visible to the operator
+
+
 def test_update_worker_runs_off_app_thread(tmp_path, monkeypatch):
     # regression: the update check/apply must run in a worker thread so their
     # call_from_thread UI updates are valid (not "must run in a different thread").

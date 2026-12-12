@@ -11,11 +11,29 @@ from __future__ import annotations
 
 import fnmatch
 import ipaddress
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
 class ScopeError(PermissionError):
     """Raised when a target is not inside the authorized allowlist, or is excluded."""
+
+
+@dataclass
+class ScopeDiff:
+    """What a :meth:`Scope.sync` / :meth:`Scope.diff` would change, as canonical
+    rule strings (allow bare, deny without the leading ``!``). Lets the UI show
+    exactly what a re-imported program scope adds and — the part that matters for
+    staying in scope — what it *removes* before the gate is changed."""
+    allow_added: list[str] = field(default_factory=list)
+    allow_removed: list[str] = field(default_factory=list)
+    deny_added: list[str] = field(default_factory=list)
+    deny_removed: list[str] = field(default_factory=list)
+
+    def empty(self) -> bool:
+        """True when applying this diff would change nothing."""
+        return not (self.allow_added or self.allow_removed
+                    or self.deny_added or self.deny_removed)
 
 
 class Scope:
@@ -154,6 +172,50 @@ class Scope:
         if not self.enabled:
             return "off"
         return self._status(target)
+
+    def _allow_repr(self) -> set[str]:
+        """Allow rules as canonical strings (for set comparison in :meth:`diff`)."""
+        return ({str(n) for n in self._nets}
+                | {"*." + w for w in self._wild}
+                | set(self._globs) | set(self._hosts))
+
+    def _deny_repr(self) -> set[str]:
+        """Deny rules as canonical strings, without the ``!`` marker."""
+        return ({str(n) for n in self._deny_nets}
+                | {"*." + w for w in self._deny_wild}
+                | set(self._deny_globs) | set(self._deny_hosts))
+
+    def diff(self, allow: list[str], deny: list[str] | None = None) -> ScopeDiff:
+        """What :meth:`sync` to ``allow``/``deny`` would change, without mutating.
+
+        The desired rules are normalized exactly as the gate stores them (lower-cased
+        hosts, ``*.base`` wildcards, CIDRs canonicalized), so the diff can't drift
+        from what a sync actually does."""
+        probe = Scope(allow=allow, deny=deny, enabled=False)
+        cur_a, cur_d = self._allow_repr(), self._deny_repr()
+        new_a, new_d = probe._allow_repr(), probe._deny_repr()
+        return ScopeDiff(
+            allow_added=sorted(new_a - cur_a),
+            allow_removed=sorted(cur_a - new_a),
+            deny_added=sorted(new_d - cur_d),
+            deny_removed=sorted(cur_d - new_d),
+        )
+
+    def sync(self, allow: list[str], deny: list[str] | None = None) -> ScopeDiff:
+        """Reconcile the gate to exactly ``allow``/``deny`` (a program's current scope):
+        add what's new, **drop what's gone**. Returns the :class:`ScopeDiff` applied.
+
+        Unlike repeated :meth:`allow`/:meth:`load` (which only ever add), this removes
+        rules the program no longer lists — so a host taken out of scope stops being
+        testable. ``enabled`` is preserved. Any rule not present in the new scope is
+        removed, including ones added by hand, so preview with :meth:`diff` first."""
+        changes = self.diff(allow, deny)
+        self.clear()
+        for a in allow or []:
+            self.allow(a)
+        for d in deny or []:
+            self.deny(d)
+        return changes
 
     def show(self) -> list[str]:
         allow = ([str(n) for n in self._nets]
