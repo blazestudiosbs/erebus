@@ -73,11 +73,13 @@ class WebContent(Auxiliary):
         threads = int(self.opt("THREADS", 30))   # type: ignore[call-overload]
         timeout = float(self.opt("TIMEOUT", 5.0))  # type: ignore[arg-type]
         self.info_(f"probing {len(words)} path(s) on {len(hosts)} host(s) :{port} ({scheme})")
+        hdrs = self.framework.http_headers   # engagement-wide headers (e.g. H1 attribution)
 
         def work(host: str, word: str):
             path = "/" + word.lstrip("/")
             try:
-                status, _headers, _body = _one(host, port, scheme, path, timeout)
+                status, _headers, _body = _one(host, port, scheme, path, timeout,
+                                               extra_headers=hdrs)
             except Exception:  # noqa: BLE001 - a dead path must not stop the sweep
                 return host, path, None
             return host, path, status

@@ -88,13 +88,14 @@ class HttpHeaders(Auxiliary):
         via = getattr(self.framework.dialer, "name", "direct")
         route = "" if via == "direct" else f" via {via}"
         self.info_(f"auditing security headers on {len(jobs)} endpoint(s){route}")
+        hdrs = self.framework.http_headers   # engagement-wide headers (e.g. H1 attribution)
 
         def work(hp: tuple[str, int]):
             host, port = hp
             scheme = _scheme_for(port, scheme_opt)
             try:
                 _status, headers, _body = _one(host, port, scheme, "/", timeout,
-                                               dial=self.dial)
+                                               dial=self.dial, extra_headers=hdrs)
             except Exception:  # noqa: BLE001 - any connect/TLS/HTTP error = no answer
                 return host, port, scheme, None
             return host, port, scheme, headers
