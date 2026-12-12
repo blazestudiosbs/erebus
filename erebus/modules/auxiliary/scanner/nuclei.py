@@ -53,7 +53,15 @@ class NucleiScan(Auxiliary):
         templates = str(self.opt("TEMPLATES")).strip()
         if templates:
             argv += ["-t", templates]
-        argv += shlex.split(str(self.opt("ARGS")))
+        extra = str(self.opt("ARGS"))
+        # Carry the engagement-wide headers (e.g. a bug-bounty attribution header that
+        # the program requires on *every* request) through to nuclei via -H, unless the
+        # operator already set that header by hand in ARGS.
+        for name, value in self.framework.http_headers.items():
+            if name.lower() in extra.lower():
+                continue
+            argv += ["-H", f"{name}: {value}"]
+        argv += shlex.split(extra)
 
         self.info_("running (live): " + " ".join(argv))
         hosts: set[str] = set()

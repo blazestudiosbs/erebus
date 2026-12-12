@@ -5,6 +5,14 @@ this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 ### Added
+- **Engagement-wide headers now ride the scanner modules too, not just
+  `http_get`/`http_probe`.** A bug-bounty program requires its attribution header
+  (e.g. HackerOne's `X-HackerOne-Handle`) on *every* request, but `scanner/web_content`,
+  `scanner/http_headers`, `scanner/origin_intel` and the `scanner/nuclei` subprocess
+  sent none — so a content sweep or template scan was unattributed and off-policy.
+  All four now carry `header set` headers: the in-process scanners merge them into each
+  request, and `nuclei` gets them as `-H "Name: value"` (skipped if you already set that
+  header by hand in `ARGS`). The modules' own `Host`/`User-Agent` still win on conflict.
 - **Engagement-wide HTTP headers, sent on every outbound request.** Bug-bounty
   programs require an attribution header on *every* request (e.g. HackerOne's
   `X-HackerOne-Handle: <you>`), and Erebus sent none — so recon traffic wasn't

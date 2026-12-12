@@ -42,6 +42,12 @@ class OriginIntel(Auxiliary):
         OptionSpec("TIMEOUT", default=6.0, kind="float", desc="per-request timeout (s)"),
     ]
 
+    def _req_headers(self, host: str) -> dict[str, str]:
+        """Headers for the HEAD probe: the engagement-wide headers (e.g. a bug-bounty
+        attribution header the program requires on every request) with our own Host and
+        User-Agent layered on top, so they can't be clobbered by a stored header."""
+        return {**self.framework.http_headers, "Host": host, "User-Agent": _UA}
+
     def _probe(self, host: str, connect_to: str, port: int,
                timeout: float) -> tuple[int, dict]:
         """One HTTPS HEAD. ``connect_to`` is the address we open the socket to (the host
@@ -56,7 +62,7 @@ class OriginIntel(Auxiliary):
         conn = http.client.HTTPSConnection(connect_to, port, timeout=timeout, context=ctx)
         try:
             conn.sock = ctx.wrap_socket(raw, server_hostname=host)
-            conn.request("HEAD", "/", headers={"Host": host, "User-Agent": _UA})
+            conn.request("HEAD", "/", headers=self._req_headers(host))
             resp = conn.getresponse()
             return resp.status, dict(resp.getheaders())
         except (OSError, http.client.HTTPException, ssl.SSLError):
