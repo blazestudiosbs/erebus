@@ -5,6 +5,14 @@ this project uses [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 ### Added
+- **Follow a program's scope as it updates — `scope diff` / `scope sync`.** Re-importing
+  a changed scope export only ever *added* rules, so a host the program took **out** of
+  scope stayed allowed in the gate — an RoE risk. `scope diff <file>` now previews what
+  re-importing an updated scope would change (what it adds *and what it drops*) without
+  touching the gate; `scope sync <file>` applies it, reconciling the gate to the program's
+  current scope so a removed host stops being testable. The cockpit's scope re-import does
+  the same and surfaces the dropped hosts in the status pane. The reconciled scope is
+  persisted to the open operation. (`scope import` still does an additive first load.)
 - **Engagement-wide headers now ride the scanner modules too, not just
   `http_get`/`http_probe`.** A bug-bounty program requires its attribution header
   (e.g. HackerOne's `X-HackerOne-Handle`) on *every* request, but `scanner/web_content`,
